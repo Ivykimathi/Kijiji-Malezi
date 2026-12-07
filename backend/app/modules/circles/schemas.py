@@ -29,6 +29,7 @@ class CreateCircleInput(BaseModel):
         default="Mothers, fathers, and caregivers are welcome here.",
         max_length=200
     )
+    visibility: Literal["public", "private"] = "public"
 
     @field_validator("creator_name", "name", "description")
     @classmethod

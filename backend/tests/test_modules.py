@@ -156,6 +156,27 @@ class ModuleServiceTests(unittest.TestCase):
         self.assertEqual(completed["status"], "completed")
         self.assertEqual(resources.list_resources()[0]["status"], "exchanged")
 
+    def test_one_listing_is_held_for_a_single_request_until_it_is_freed(self):
+        listing = resources.create_resource(
+            "Njeri", "Cotton wraps", "Baby clothes", "Gently used", "Three clean wraps.", "Kilimani"
+        )
+        resources.create_request(listing["id"], "Amina", "I can collect this week.")
+        with self.assertRaises(HTTPException) as blocked:
+            resources.create_request(listing["id"], "Achieng", "I need these too.")
+        self.assertEqual(blocked.exception.status_code, 409)
+
+        pending = resources.list_requests("Njeri")[0]
+        resources.update_request_status(pending["id"], "Njeri", "rejected")
+        self.assertEqual(
+            next(item["status"] for item in resources.list_resources() if item["id"] == listing["id"]),
+            "available"
+        )
+        second = resources.create_request(listing["id"], "Achieng", "Still hoping.")
+        resources.update_request_status(second["id"], "Njeri", "accepted")
+        arranged = resources.update_request_status(second["id"], "Achieng", "collecting", "Saturday at the mall, noon.")
+        self.assertEqual(arranged["status"], "collecting")
+        self.assertEqual(arranged["handover_note"], "Saturday at the mall, noon.")
+
     def test_member_cannot_request_own_listing(self):
         listing = resources.create_resource(
             "Amina",

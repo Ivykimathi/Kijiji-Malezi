@@ -45,13 +45,17 @@ def init_db():
                 short_name TEXT NOT NULL,
                 stage TEXT NOT NULL,
                 description TEXT NOT NULL,
-                welcome_message TEXT NOT NULL
+                welcome_message TEXT NOT NULL,
+                visibility TEXT NOT NULL DEFAULT 'public',
+                is_featured INTEGER NOT NULL DEFAULT 0,
+                featured_until TEXT
             );
             CREATE TABLE IF NOT EXISTS circle_members (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 circle_id TEXT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
                 display_name TEXT NOT NULL,
                 joined_at TEXT NOT NULL,
+                user_id INTEGER,
                 UNIQUE(circle_id, display_name)
             );
             CREATE TABLE IF NOT EXISTS posts (
@@ -103,8 +107,87 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
                 requester_name TEXT NOT NULL,
+                user_id INTEGER,
                 note TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'pending',
+                handover_note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS wellbeing_checkins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                mood TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                recorded_on TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS expert_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                host_name TEXT NOT NULL,
+                credential TEXT NOT NULL,
+                verified INTEGER NOT NULL DEFAULT 0,
+                starts_at TEXT NOT NULL,
+                topic TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS expert_questions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL REFERENCES expert_sessions(id) ON DELETE CASCADE,
+                user_id INTEGER,
+                author_name TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS expert_replies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                question_id INTEGER NOT NULL REFERENCES expert_questions(id) ON DELETE CASCADE,
+                author_name TEXT NOT NULL,
+                body TEXT NOT NULL,
+                from_host INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS wellbeing_stories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                author_name TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS clinicians (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL,
+                credential TEXT NOT NULL,
+                verified INTEGER NOT NULL DEFAULT 0,
+                town TEXT NOT NULL,
+                topics TEXT NOT NULL,
+                prep_note TEXT NOT NULL,
+                featured_until TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS clinician_questions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                clinician_id INTEGER NOT NULL REFERENCES clinicians(id) ON DELETE CASCADE,
+                user_id INTEGER,
+                author_name TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS clinician_replies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                question_id INTEGER NOT NULL REFERENCES clinician_questions(id) ON DELETE CASCADE,
+                author_name TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS wellbeing_story_replies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                story_id INTEGER NOT NULL REFERENCES wellbeing_stories(id) ON DELETE CASCADE,
+                user_id INTEGER,
+                author_name TEXT NOT NULL,
+                body TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS community_events (
@@ -127,6 +210,69 @@ def init_db():
             );
             CREATE UNIQUE INDEX IF NOT EXISTS idx_event_rsvps_name
                 ON event_rsvps (event_id, display_name COLLATE NOCASE);
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                stage TEXT NOT NULL DEFAULT 'Pregnancy',
+                stage_note TEXT NOT NULL DEFAULT '',
+                plan TEXT NOT NULL DEFAULT 'free',
+                plan_until TEXT,
+                is_moderator INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS journal_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                moment_on TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS gifts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                from_user_id INTEGER NOT NULL REFERENCES users(id),
+                recipient_email TEXT NOT NULL,
+                recipient_user_id INTEGER,
+                months INTEGER NOT NULL,
+                amount_kes INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                applied_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS payments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                kind TEXT NOT NULL,
+                amount_kes INTEGER NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS saved_resources (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, resource_id)
+            );
+            CREATE TABLE IF NOT EXISTS notices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                target_page TEXT NOT NULL,
+                target_tab TEXT NOT NULL DEFAULT '',
+                source_key TEXT NOT NULL,
+                read_at TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(user_id, source_key)
+            );
             """
         )
         post_columns = {row["name"] for row in db.execute("PRAGMA table_info(posts)")}
@@ -137,9 +283,47 @@ def init_db():
         comment_columns = {row["name"] for row in db.execute("PRAGMA table_info(comments)")}
         if "status" not in comment_columns:
             db.execute("ALTER TABLE comments ADD COLUMN status TEXT NOT NULL DEFAULT 'visible'")
+        circle_columns = {row["name"] for row in db.execute("PRAGMA table_info(circles)")}
+        if "visibility" not in circle_columns:
+            db.execute("ALTER TABLE circles ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'")
+        if "is_featured" not in circle_columns:
+            db.execute("ALTER TABLE circles ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0")
+        if "featured_until" not in circle_columns:
+            db.execute("ALTER TABLE circles ADD COLUMN featured_until TEXT")
+        member_columns = {row["name"] for row in db.execute("PRAGMA table_info(circle_members)")}
+        if "user_id" not in member_columns:
+            db.execute("ALTER TABLE circle_members ADD COLUMN user_id INTEGER")
+        request_columns = {row["name"] for row in db.execute("PRAGMA table_info(resource_requests)")}
+        if "handover_note" not in request_columns:
+            db.execute("ALTER TABLE resource_requests ADD COLUMN handover_note TEXT NOT NULL DEFAULT ''")
+        if "user_id" not in request_columns:
+            db.execute("ALTER TABLE resource_requests ADD COLUMN user_id INTEGER")
+        duplicates = db.execute(
+            """SELECT user_id, recorded_on, MAX(id) AS keep_id
+            FROM wellbeing_checkins
+            GROUP BY user_id, recorded_on
+            HAVING COUNT(*) > 1"""
+        ).fetchall()
+        for row in duplicates:
+            db.execute(
+                """DELETE FROM wellbeing_checkins
+                WHERE user_id = ? AND recorded_on = ? AND id != ?""",
+                (row["user_id"], row["recorded_on"], row["keep_id"])
+            )
+        db.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS idx_checkins_user_day
+            ON wellbeing_checkins (user_id, recorded_on)"""
+        )
         _seed_circles(db)
         _seed_resources(db)
         _seed_community_event(db)
+        _seed_expert_sessions(db)
+        _seed_sample_host_thread(db)
+        _seed_wellbeing_stories(db)
+        _seed_clinicians(db)
+        from .modules.accounts.service import backfill_notices, ensure_demo_accounts
+        ensure_demo_accounts(db)
+        backfill_notices(db)
 
 
 def _seed_circles(db):
@@ -167,6 +351,14 @@ def _seed_circles(db):
             "First-time parents",
             "Connect with mothers learning as they go, one new experience at a time.",
             "Questions belong here. So do the small wins and the days that feel bigger."
+        ),
+        (
+            "partners-early-weeks",
+            "Partners in the early weeks",
+            "PW",
+            "Fathers & partners",
+            "A quiet corner for fathers and partners who are learning the nights alongside a mother.",
+            "Come with one practical question. Leave the advice until someone asks."
         )
     ]
     db.executemany(
@@ -195,6 +387,23 @@ def _seed_circles(db):
             "INSERT INTO comments (post_id, author_name, body, created_at) VALUES (?, ?, ?, ?)",
             (post_id, "Akinyi", "Writing my questions down beforehand helped me remember what mattered to me.", now)
         )
+    if db.execute(
+        "SELECT COUNT(*) FROM posts WHERE circle_id = ?",
+        ("partners-early-weeks",)
+    ).fetchone()[0] == 0:
+        db.execute(
+            """INSERT INTO posts
+            (circle_id, author_name, post_type, title, body, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)""",
+            (
+                "partners-early-weeks",
+                "Otieno",
+                "question",
+                "What should I keep within reach for the night feeds?",
+                "I want to help at 2am without waking the whole house. A bottle, a cloth, and the light kept low is my guess. What did you actually use?",
+                now_iso()
+            )
+        )
 
 
 def _seed_community_event(db):
@@ -219,19 +428,199 @@ def _seed_community_event(db):
         )
 
 
+def _seed_expert_sessions(db):
+    if db.execute("SELECT COUNT(*) FROM expert_sessions").fetchone()[0]:
+        return
+    soon = (datetime.now(timezone.utc) + timedelta(days=6)).replace(microsecond=0).isoformat()
+    later = (datetime.now(timezone.utc) + timedelta(days=13)).replace(microsecond=0).isoformat()
+    db.executemany(
+        """INSERT INTO expert_sessions
+        (title, host_name, credential, verified, starts_at, topic, created_at)
+        VALUES (?, ?, ?, 0, ?, ?, ?)""",
+        [
+            (
+                "Questions for the six-week visit",
+                "Wanjiru Adeya",
+                "Says she is a registered midwife",
+                soon,
+                "What to ask, and what can wait.",
+                now_iso()
+            ),
+            (
+                "Feeding and sleep in the early weeks",
+                "Otieno Clinic Circle",
+                "Community health volunteer",
+                later,
+                "Practical questions. This is not a clinic appointment.",
+                now_iso()
+            )
+        ]
+    )
+
+
+def _seed_sample_host_thread(db):
+    if db.execute("SELECT COUNT(*) FROM expert_questions").fetchone()[0]:
+        return
+    session = db.execute(
+        "SELECT id, host_name FROM expert_sessions ORDER BY starts_at, id LIMIT 1"
+    ).fetchone()
+    if not session:
+        return
+    created = now_iso()
+    db.execute(
+        """INSERT INTO expert_questions (session_id, user_id, author_name, body, created_at)
+        VALUES (?, NULL, ?, ?, ?)""",
+        (
+            session["id"],
+            "Wanjiku",
+            "What should I carry so I do not forget the questions I wanted to ask?",
+            created
+        )
+    )
+    question_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+    db.execute(
+        """INSERT INTO expert_replies (question_id, author_name, body, from_host, created_at)
+        VALUES (?, ?, ?, 1, ?)""",
+        (
+            question_id,
+            session["host_name"],
+            "A small notebook is enough. Write the answers before you leave the room. This is a way to remember, not a diagnosis.",
+            created
+        )
+    )
+    db.execute(
+        """INSERT INTO expert_questions (session_id, user_id, author_name, body, created_at)
+        VALUES (?, NULL, ?, ?, ?)""",
+        (
+            session["id"],
+            "Achieng",
+            "Is it usual to feel unsteady the day after a long clinic visit?",
+            created
+        )
+    )
+
+
+def _seed_wellbeing_stories(db):
+    if db.execute("SELECT COUNT(*) FROM wellbeing_stories").fetchone()[0]:
+        return
+    created = now_iso()
+    stories = [
+        (
+            "Nyambura",
+            "The clinic wait was longer than the visit",
+            "I packed a snack and a wrap. The three questions I wrote down were the ones I actually asked. I still felt wobbly on the matatu home, and that was enough for one day."
+        ),
+        (
+            "Fatuma",
+            "Night feeds and a cold chapati",
+            "Someone left food by the door and did not stay to talk. That helped more than advice. The baby cluster-fed until morning. I am tired, and I am still here."
+        )
+    ]
+    for author_name, title, body in stories:
+        db.execute(
+            """INSERT INTO wellbeing_stories (user_id, author_name, title, body, created_at)
+            VALUES (NULL, ?, ?, ?, ?)""",
+            (author_name, title, body, created)
+        )
+    story_id = db.execute(
+        "SELECT id FROM wellbeing_stories WHERE author_name = ? ORDER BY id LIMIT 1",
+        ("Nyambura",)
+    ).fetchone()[0]
+    db.execute(
+        """INSERT INTO wellbeing_story_replies (story_id, user_id, author_name, body, created_at)
+        VALUES (?, NULL, ?, ?, ?)""",
+        (
+            story_id,
+            "Halima",
+            "I started writing three questions the night before. It kept the visit from running away from me.",
+            created
+        )
+    )
+
+
+def _seed_clinicians(db):
+    if db.execute("SELECT COUNT(*) FROM clinicians").fetchone()[0]:
+        return
+    created = now_iso()
+    featured_until = (datetime.now(timezone.utc) + timedelta(days=20)).isoformat(timespec="seconds")
+    clinicians = [
+        (
+            "Wanjiru Adeya",
+            "Midwife",
+            "Says she is a registered midwife",
+            "Nairobi",
+            "Six-week visit, questions to write down",
+            "Bring the clinic card and two written questions. This prep note is a reminder, not a diagnosis.",
+            featured_until
+        ),
+        (
+            "Dr. Leah Kamau",
+            "Pediatrician",
+            "Says she is a pediatrician",
+            "Kisumu",
+            "Feeding, fever worries, what can wait",
+            "Write what the baby ate and how long the worry has lasted. This prep note is not a diagnosis.",
+            None
+        ),
+        (
+            "Neema Kariuki",
+            "Lactation counselor",
+            "Says she is a lactation counselor",
+            "Eastleigh",
+            "Latch, night feeds, when to ask for hands-on help",
+            "Note which side you started on and whether feeding hurts. This prep note is not a diagnosis.",
+            None
+        )
+    ]
+    for name, role, credential, town, topics, prep_note, featured in clinicians:
+        db.execute(
+            """INSERT INTO clinicians
+            (name, role, credential, verified, town, topics, prep_note, featured_until, created_at)
+            VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)""",
+            (name, role, credential, town, topics, prep_note, featured, created)
+        )
+    clinician_id = db.execute(
+        "SELECT id FROM clinicians WHERE name = ?",
+        ("Wanjiru Adeya",)
+    ).fetchone()[0]
+    db.execute(
+        """INSERT INTO clinician_questions (clinician_id, user_id, author_name, body, created_at)
+        VALUES (?, NULL, ?, ?, ?)""",
+        (
+            clinician_id,
+            "Wanjiku",
+            "What should I write down before the six-week visit?",
+            created
+        )
+    )
+    question_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+    db.execute(
+        """INSERT INTO clinician_replies (question_id, author_name, body, created_at)
+        VALUES (?, ?, ?, ?)""",
+        (
+            question_id,
+            "Wanjiru Adeya",
+            "Two questions you do not want to forget, and the card you were given. This is a reminder, not a diagnosis.",
+            created
+        )
+    )
+
+
 def _seed_resources(db):
+    settled = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat(timespec="seconds")
     resources = [
-        ("Zawadi", "Soft cotton baby wraps", "Baby clothes", "Gently used", "Three clean wraps, suitable for a newborn.", "Kilimani"),
-        ("Nyambura", "Pack of newborn diapers", "Diapers", "New", "Unopened pack. Size newborn.", "South B"),
-        ("Fatuma", "Knitted baby blanket", "Blankets", "Gently used", "A warm, freshly washed blanket in good condition.", "Eastleigh"),
-        ("Mercy", "Maternity tops, size M", "Maternity wear", "Gently used", "Two comfortable tops with room to grow.", "Westlands"),
-        ("Halima", "Manual feeding bottles", "Feeding", "New", "Two unused bottles still in their packaging.", "Parklands"),
-        ("Wanjiru", "Baby bath and care set", "Baby care", "Gently used", "Clean bath support and a small storage caddy.", "Ngara")
+        ("Zawadi", "Soft cotton baby wraps", "Baby clothes", "Gently used", "Three clean wraps, suitable for a newborn.", "Kilimani", settled),
+        ("Nyambura", "Pack of newborn diapers", "Diapers", "New", "Unopened pack. Size newborn.", "South B", settled),
+        ("Fatuma", "Knitted baby blanket", "Blankets", "Gently used", "A warm, freshly washed blanket in good condition.", "Eastleigh", settled),
+        ("Mercy", "Maternity tops, size M", "Maternity wear", "Gently used", "Two comfortable tops with room to grow.", "Westlands", settled),
+        ("Halima", "Manual feeding bottles", "Feeding", "New", "Two unused bottles still in their packaging.", "Parklands", settled),
+        ("Wanjiru", "Baby bath and care set", "Baby care", "Gently used", "Clean bath support and a small storage caddy.", "Ngara", settled),
+        ("Achieng", "Handmade newborn booties", "Baby clothes", "New", "A pair of soft booties, knitted this week.", "Kilimani", now_iso())
     ]
     if db.execute("SELECT COUNT(*) FROM resources").fetchone()[0] == 0:
         db.executemany(
             """INSERT INTO resources
             (owner_name, title, category, condition, description, location, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            [(*resource, now_iso()) for resource in resources]
+            resources
         )

@@ -4,7 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import database
+from .modules.accounts.router import router as accounts_router
 from .modules.circles.router import router as circles_router
+from .modules.mamawell.router import router as mamawell_router
 from .modules.resource_exchange.router import router as resource_exchange_router
 
 
@@ -16,19 +18,21 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Malezi Kijiji API",
-    description="Local demo API for Kijiji Circles and Mama Share.",
-    version="1.0.0",
+    description="Village API for circles, Mama Share, MamaWell, and Mama Plus.",
+    version="1.2.0",
     lifespan=lifespan
 )
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH"],
-    allow_headers=["Content-Type"]
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+    allow_headers=["Content-Type", "Authorization"]
 )
+app.include_router(accounts_router, prefix="/api/v1")
 app.include_router(circles_router, prefix="/api/v1")
 app.include_router(resource_exchange_router, prefix="/api/v1")
+app.include_router(mamawell_router, prefix="/api/v1")
 
 
 @app.get("/health")

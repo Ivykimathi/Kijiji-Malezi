@@ -1,0 +1,75 @@
+.well-stack { display: grid; gap: 14px; }
+.week-strip { display: flex; gap: 8px; overflow-x: auto; }
+.week-day {
+  display: grid;
+  flex: 1 0 76px;
+  gap: 4px;
+  min-height: 72px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--blush);
+  color: var(--ink);
+  text-align: left;
+}
+.week-day span { color: var(--soft); font-size: 12px; font-weight: 700; }
+.week-day strong { font-size: 14px; }
+.week-day.is-on { background: #c9b0f6; }
+.week-day.is-on span { color: #2a1848; }
+.role-label, .waiting { color: var(--clay-deep); font-size: 13px; font-weight: 800; }
+.featured-pill {
+  justify-self: start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #efe6ff;
+  color: #4c3d78;
+  font-size: 13px;
+  font-weight: 800;
+}
+.prep-lock {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--blush);
+}
+.well-card, .mood-counts, .checkin-list li {
+  padding: 20px;
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.well-card { display: grid; gap: 12px; }
+.well-card h2 { margin: 0; font-size: 28px; }
+.well-card p { margin: 0; color: var(--soft); }
+.well-card label { display: grid; gap: 6px; font-weight: 700; }
+.mood-row, .mood-counts, .reply-row, .session-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mood-row button, .credential {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--blush);
+  color: var(--ink);
+  font-weight: 700;
+}
+.mood-row button.is-on { background: #c9b0f6; color: #2a1848; }
+.mood-counts { margin-bottom: 14px; }
+.mood-counts span { display: grid; min-width: 88px; }
+.mood-counts strong { font-size: 22px; }
+.checkin-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.checkin-list li { display: grid; grid-template-columns: 120px 1fr; gap: 12px; }
+.checkin-list time { color: var(--clay-deep); font-weight: 700; }
+.checkin-list p { margin: 4px 0 0; color: var(--soft); }
+.session-list { display: grid; gap: 14px; }
+.session-top { justify-content: space-between; align-items: flex-start; }
+.credential.is-verified { background: #efe6ff; color: #4c3d78; }
+.host-line { font-weight: 700; }
+.question-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.question-list li { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.expert-reply { display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px; background: #f6f1fc; }
+.expert-reply span { color: var(--clay-deep); font-size: 13px; font-weight: 800; }
+.reply-row input { flex: 1; min-width: 180px; }
+@media (max-width: 700px) {
+  .checkin-list li { grid-template-columns: 1fr; }
+}

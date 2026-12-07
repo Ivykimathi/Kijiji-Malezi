@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api.js";
 import "./circles.css";
 
@@ -39,10 +39,19 @@ const emptyCircle = {
   name: "",
   stage: "All stages",
   description: "",
-  welcome_message: "Mothers, fathers, and caregivers are welcome here."
+  welcome_message: "Mothers, fathers, and caregivers are welcome here.",
+  visibility: "public"
 };
 
-export default function CirclesPage({ displayName, activeTab, onActiveTabChange }) {
+export default function CirclesPage({
+  displayName,
+  activeTab,
+  onActiveTabChange,
+  plan = "free",
+  onUpgrade = () => {},
+  focusCircleId = "",
+  onFocusApplied = () => {}
+}) {
   const [circles, setCircles] = useState([]);
   const [selectedCircle, setSelectedCircle] = useState(null);
   const [posts, setPosts] = useState([]);
@@ -73,13 +82,30 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
   const [moderationBusyId, setModerationBusyId] = useState(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [circleQuery, setCircleQuery] = useState("");
+  const [circleStage, setCircleStage] = useState("All");
+  const [eventQuery, setEventQuery] = useState("");
+  const [eventFrom, setEventFrom] = useState("");
+  const [eventTo, setEventTo] = useState("");
+  const [eventFormat, setEventFormat] = useState("Any");
+
+  const focusRef = useRef(focusCircleId);
+  focusRef.current = focusCircleId;
 
   const loadCircles = useCallback(async () => {
     try {
       setError("");
       const data = await api.getCircles();
       setCircles(data);
-      setSelectedCircle((current) => data.find((circle) => circle.id === current?.id) || data[0] || null);
+      setJoinedIds(data.filter((circle) => circle.joined).map((circle) => circle.id));
+      setSelectedCircle((current) => {
+        const focus = focusRef.current;
+        if (focus) {
+          const match = data.find((circle) => circle.id === focus);
+          if (match) return match;
+        }
+        return data.find((circle) => circle.id === current?.id) || data[0] || null;
+      });
     } catch (loadError) {
       setError(loadError.message);
     } finally {
@@ -125,6 +151,13 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
   }, []);
 
   useEffect(() => { loadCircles(); }, [loadCircles]);
+  useEffect(() => {
+    if (!focusCircleId || circles.length === 0) return;
+    const match = circles.find((circle) => circle.id === focusCircleId);
+    if (!match) return;
+    setSelectedCircle(match);
+    onFocusApplied();
+  }, [focusCircleId, circles, onFocusApplied]);
   useEffect(() => { loadPosts(selectedCircle?.id); }, [selectedCircle?.id, loadPosts]);
   useEffect(() => { loadEvents(selectedCircle?.id); }, [selectedCircle?.id, loadEvents]);
   useEffect(() => {
@@ -329,22 +362,47 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
     return () => window.clearTimeout(timer);
   }, [success]);
 
+  const visibleCircles = circles.filter((circle) => {
+    const query = circleQuery.trim().toLowerCase();
+    const matchesQuery = !query || circle.name.toLowerCase().includes(query);
+    const matchesStage = circleStage === "All" || circle.stage === circleStage;
+    return matchesQuery && matchesStage;
+  });
+
+  function eventDay(value) {
+    const date = new Date(value);
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${month}-${day}`;
+  }
+
+  const visibleEvents = events.filter((circleEvent) => {
+    const query = eventQuery.trim().toLowerCase();
+    const haystack = `${circleEvent.title} ${circleEvent.host_name} ${circleEvent.location}`.toLowerCase();
+    const day = eventDay(circleEvent.starts_at);
+    const matchesQuery = !query || haystack.includes(query);
+    const matchesFrom = !eventFrom || day >= eventFrom;
+    const matchesTo = !eventTo || day <= eventTo;
+    const matchesFormat = eventFormat === "Any" || circleEvent.event_format === eventFormat;
+    return matchesQuery && matchesFrom && matchesTo && matchesFormat;
+  });
+
   return (
     <section className="circles-page">
       <header className="page-intro">
         <div>
-          <p className="eyebrow">KIJIJI CIRCLES <span className="eyebrow-divider">/</span> PEER SUPPORT</p>
+          <p className="kicker">Circles</p>
           <h1>
-            {activeTab === "communities" ? "Find your circle." : activeTab === "events" ? "Circle meetups." : activeTab === "moderation" ? "Community care." : "A place to connect."}
+            {activeTab === "communities" ? "Find your people." : activeTab === "events" ? "Sit together." : activeTab === "moderation" ? "Keep it kind." : "The conversation."}
           </h1>
           <p>
             {activeTab === "communities"
-              ? "Browse communities for every stage of parenthood, or start a welcoming space."
+              ? "Choose a circle for the season you are in, or open a small one of your own."
               : activeTab === "events"
-                ? "Plan an optional get-together with members of your circle."
+                ? "A short check-in is enough. Online, or somewhere public."
                 : activeTab === "moderation"
-                  ? "Help keep the community respectful and supportive."
-                  : "Share a question, story, or helpful experience with your circle."}
+                  ? "Hide what does not belong here. Leave the rest alone."
+                  : "Questions, stories, and advice."}
           </p>
         </div>
         <div className="intro-actions">
@@ -352,13 +410,23 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
             <strong>{String(circles.length).padStart(2, "0")}</strong>
             <span>communities</span>
           </div>
-          <button className="button button-dark" type="button" onClick={() => setCircleFormOpen((open) => !open)}>
-            {circleFormOpen ? "Close form" : "Create a community"} <span aria-hidden="true">{circleFormOpen ? "−" : "+"}</span>
-          </button>
+          {activeTab === "communities" && (
+            <button className="button button-dark" type="button" onClick={() => setCircleFormOpen((open) => !open)}>
+              {circleFormOpen ? "Close form" : "Create a community"} <span aria-hidden="true">{circleFormOpen ? "−" : "+"}</span>
+            </button>
+          )}
         </div>
       </header>
 
-      {error && !reportTarget && <div className="inline-alert" role="alert">{error}<button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
+
+
+      {error && !reportTarget && (
+        <div className="inline-alert" role="alert">
+          <span>{error}</span>
+          {error.includes("Mama Plus") && <button type="button" onClick={onUpgrade}>See Mama Plus</button>}
+          <button onClick={() => setError("")} aria-label="Dismiss error">×</button>
+        </div>
+      )}
       {success && <div className="inline-success" role="status">{success}</div>}
 
       {circleFormOpen && (
@@ -412,6 +480,20 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
               required
             />
           </label>
+          <label className="quiet-check">
+            <input
+              type="checkbox"
+              checked={circleDraft.visibility === "private"}
+              onChange={(event) => {
+                if (event.target.checked && plan !== "plus") {
+                  onUpgrade();
+                  return;
+                }
+                setCircleDraft({ ...circleDraft, visibility: event.target.checked ? "private" : "public" });
+              }}
+            />
+            <span>Keep this circle private. Only Mama Plus, and only the mamas you tell.</span>
+          </label>
           <div className="community-form-footer">
             <span>Creating a circle also adds you as its first member.</span>
             <button className="button button-dark" type="submit" disabled={circleSubmitting}>
@@ -425,19 +507,34 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
         <>
           <div className="section-heading circle-section-heading" id="circle-list">
             <div>
-              <p className="eyebrow">AVAILABLE CIRCLES</p>
+              <p className="kicker">Open circles</p>
               <h2>Select a community</h2>
             </div>
-            <span className="circle-count">Choose a circle to view its conversations</span>
+          </div>
+          <div className="finder">
+            <input
+              type="search"
+              value={circleQuery}
+              onChange={(event) => setCircleQuery(event.target.value)}
+              placeholder="Search circles by name"
+              aria-label="Search circles by name"
+            />
+            <select value={circleStage} onChange={(event) => setCircleStage(event.target.value)} aria-label="Filter circles by stage">
+              {["All", "Pregnancy", "Postpartum", "First-time parents", "All stages", "Fathers & partners"].map((stage) => (
+                <option key={stage} value={stage}>{stage === "All" ? "Any stage" : stage}</option>
+              ))}
+            </select>
           </div>
 
           {loading ? (
             <div className="loading-state">Getting the circles ready…</div>
           ) : circles.length === 0 ? (
             <div className="empty-feed">There are no communities yet. Start one to bring people together.</div>
+          ) : visibleCircles.length === 0 ? (
+            <div className="empty-feed">No circles match that search.</div>
           ) : (
             <div className="circle-grid">
-              {circles.map((circle, index) => {
+              {visibleCircles.map((circle, index) => {
                 const isSelected = selectedCircle?.id === circle.id;
                 return (
                   <button
@@ -451,7 +548,11 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
                   >
                     <span className="circle-card-top">
                       <span className="circle-monogram" aria-hidden="true">{circle.short_name}</span>
-                      <span className="circle-stage">{circle.stage}</span>
+                      <span className="circle-badges">
+                        <span className="circle-stage">{circle.stage}</span>
+                        {circle.visibility === "private" && <span className="circle-stage is-private">Private</span>}
+                        {circle.is_featured ? <span className="circle-stage is-hosted">Hosted</span> : null}
+                      </span>
                     </span>
                     <strong className="circle-name">{circle.name}</strong>
                     <span className="circle-description">{circle.description}</span>
@@ -479,16 +580,8 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
             <div className="room-identity">
               <span className="room-monogram" aria-hidden="true">{selectedCircle.short_name}</span>
               <div className="room-heading-copy">
-                <div className="room-heading-kicker">
-                  <p className="eyebrow">INSIDE THE CIRCLE</p>
-                  <span className="room-stage">{selectedCircle.stage}</span>
-                </div>
+                <span className="room-stage">{selectedCircle.stage}</span>
                 <h2>{selectedCircle.name}</h2>
-                <p>{selectedCircle.welcome_message}</p>
-                <div className="room-stats">
-                  <span>{selectedCircle.member_count} {selectedCircle.member_count === 1 ? "member" : "members"}</span>
-                  <span>{selectedCircle.post_count} {selectedCircle.post_count === 1 ? "conversation" : "conversations"}</span>
-                </div>
               </div>
             </div>
             <div className="room-actions">
@@ -504,11 +597,7 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
             <div className="discussion-layout">
               <div className="posts-panel">
                 <div className="feed-header">
-                  <div>
-                    <p className="eyebrow">COMMUNITY FEED</p>
-                    <h3>Recent conversations</h3>
-                    <p className="feed-description">Questions, stories, and advice from your circle.</p>
-                  </div>
+                  <h3>Recent conversations</h3>
                   <button className="button button-dark" type="button" onClick={() => setComposerOpen((open) => !open)}>
                     {composerOpen ? "Close editor" : "Create a post"} <span aria-hidden="true">{composerOpen ? "−" : "+"}</span>
                   </button>
@@ -609,26 +698,11 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
                   ))}
                 </div>
               </div>
-              <aside className="circle-guidelines">
-                <span className="guidelines-mark" aria-hidden="true">i</span>
-                <p className="eyebrow">A LITTLE CIRCLE CARE</p>
-                <h3>Support grows when everyone feels safe.</h3>
-                <ul>
-                  <li>Share only what feels comfortable.</li>
-                  <li>Respect privacy and different experiences.</li>
-                  <li>For health concerns, contact a qualified health worker.</li>
-                </ul>
-                <p className="guidelines-note">Community stories are personal experiences, not medical advice.</p>
-              </aside>
             </div>
           ) : (
             <section className="events-panel" aria-label={`${selectedCircle.name} events`}>
               <div className="events-heading">
-                <div>
-                  <p className="eyebrow">MAKE TIME TO CONNECT</p>
-                  <h3>Upcoming circle events</h3>
-                  <p>Plan a friendly meetup, online or in person.</p>
-                </div>
+                <h3>Upcoming meetups</h3>
                 <button className="button button-dark" onClick={() => setEventFormOpen((open) => !open)}>
                   {eventFormOpen ? "Close form" : "Schedule an event"} <span aria-hidden="true">+</span>
                 </button>
@@ -686,6 +760,29 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
                 </form>
               )}
 
+              <div className="finder">
+                <input
+                  type="search"
+                  value={eventQuery}
+                  onChange={(event) => setEventQuery(event.target.value)}
+                  placeholder="Search by name, host, or place"
+                  aria-label="Search meetups"
+                />
+                <label>
+                  From
+                  <input type="date" value={eventFrom} onChange={(event) => setEventFrom(event.target.value)} />
+                </label>
+                <label>
+                  To
+                  <input type="date" value={eventTo} onChange={(event) => setEventTo(event.target.value)} />
+                </label>
+                <select value={eventFormat} onChange={(event) => setEventFormat(event.target.value)} aria-label="Filter meetups by format">
+                  <option value="Any">Any format</option>
+                  <option>Online</option>
+                  <option>In person</option>
+                </select>
+              </div>
+
               {eventsLoading ? (
                 <div className="loading-state">Checking upcoming events…</div>
               ) : events.length === 0 ? (
@@ -694,9 +791,14 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
                   <p>Start with a simple online check-in or a public meetup in your area.</p>
                   <button className="text-button" onClick={() => setEventFormOpen(true)}>Schedule the first event <span aria-hidden="true">→</span></button>
                 </div>
+              ) : visibleEvents.length === 0 ? (
+                <div className="empty-events">
+                  <h4>No meetups match</h4>
+                  <p>Try another name, date, or format.</p>
+                </div>
               ) : (
                 <div className="events-list">
-                  {events.map((circleEvent) => (
+                  {visibleEvents.map((circleEvent) => (
                     <article className="event-card" key={circleEvent.id}>
                       <div className="event-date-rail">
                         <span>{new Intl.DateTimeFormat(undefined, { month: "short" }).format(new Date(circleEvent.starts_at))}</span>
@@ -741,7 +843,7 @@ export default function CirclesPage({ displayName, activeTab, onActiveTabChange 
             <span className="moderation-count">{moderationReports.length} open</span>
           </div>
           <p className="moderation-demo-note">
-            Demo moderation queue. Moderator actions are not account-protected until authentication is connected.
+            Only the care desk can open this queue. Hiding a post removes it from the circle.
           </p>
           {moderationLoading ? (
             <div className="loading-state">Loading reports…</div>

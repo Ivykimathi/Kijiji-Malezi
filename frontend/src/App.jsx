@@ -1,239 +1,525 @@
-import { useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { api, getToken } from "./api.js";
 import AuthPage from "./AuthPage.jsx";
+import HomePage from "./HomePage.jsx";
+import JournalPage from "./JournalPage.jsx";
+import MamaWellPage from "./MamaWellPage.jsx";
+import Mark from "./Mark.jsx";
+import MembershipPage from "./MembershipPage.jsx";
 import CirclesPage from "./modules/circles/CirclesPage.jsx";
 import ResourceExchangePage from "./modules/resource-exchange/ResourceExchangePage.jsx";
 
-const navigation = [
-  {
-    id: "circles",
-    label: "Kijiji Circles",
-    sections: [
-      { id: "communities", label: "Communities", icon: "communities" },
-      { id: "posts", label: "Posts", icon: "posts" },
-      { id: "events", label: "Events", icon: "events" },
-      { id: "moderation", label: "Moderation", icon: "moderation" }
-    ]
-  },
-  {
-    id: "share",
-    label: "Mama Share",
-    sections: [
-      { id: "browse", label: "Browse items", icon: "browse" },
-      { id: "requests", label: "My requests", icon: "requests" },
-      { id: "offer", label: "Offer an item", icon: "offer" }
-    ]
-  }
+const stages = ["Pregnancy", "Newborn", "First year", "Toddler", "Caregiver"];
+
+const circleLinks = [
+  ["communities", "Circles"],
+  ["posts", "Conversation"],
+  ["events", "Meetups"]
 ];
 
-const navigationIcons = {
-  communities: (
-    <>
-      <circle cx="9" cy="8" r="3" />
-      <circle cx="17" cy="9" r="2.25" />
-      <path d="M3.5 19c.5-3 2.4-4.5 5.5-4.5s5 1.5 5.5 4.5M15 14.8c2.8-.2 4.6 1.2 5 3.7" />
-    </>
-  ),
-  posts: (
-    <>
-      <path d="M8 6h12M8 12h12M8 18h8" />
-      <circle cx="4" cy="6" r=".7" />
-      <circle cx="4" cy="12" r=".7" />
-      <circle cx="4" cy="18" r=".7" />
-    </>
-  ),
-  events: (
-    <>
-      <rect x="3.5" y="5" width="17" height="15" rx="2" />
-      <path d="M7.5 3v4M16.5 3v4M3.5 9h17" />
-    </>
-  ),
-  moderation: (
-    <>
-      <path d="m12 3 7 3v5c0 4.6-2.8 7.8-7 10-4.2-2.2-7-5.4-7-10V6l7-3Z" />
-      <path d="m9 11.5 2 2 4-4" />
-    </>
-  ),
-  browse: (
-    <>
-      <circle cx="10.5" cy="10.5" r="6.5" />
-      <path d="m15.5 15.5 4.5 4.5" />
-    </>
-  ),
-  requests: (
-    <>
-      <path d="M8 6h12M8 12h12M8 18h12" />
-      <circle cx="4" cy="6" r=".7" />
-      <circle cx="4" cy="12" r=".7" />
-      <circle cx="4" cy="18" r=".7" />
-    </>
-  ),
-  offer: <path d="M12 5v14M5 12h14" />
-};
+const shareLinks = [
+  ["browse", "Browse"],
+  ["requests", "Requests"],
+  ["offer", "Offer an item"]
+];
 
-function NavigationIcon({ name }) {
+const wellLinks = [
+  ["feel", "How I feel"],
+  ["stories", "Stories"],
+  ["ask", "Ask a host"],
+  ["experts", "Clinicians"]
+];
+
+function Glyph({ name }) {
+  const props = {
+    width: 18,
+    height: 18,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": "true",
+    focusable: "false"
+  };
+  if (name === "today") {
+    return (
+      <svg {...props}>
+        <path d="M4 10.5 12 4l8 6.5" />
+        <path d="M6 10v9.2a.8.8 0 0 0 .8.8H10v-5h4v5h3.2a.8.8 0 0 0 .8-.8V10" />
+      </svg>
+    );
+  }
+  if (name === "circles") {
+    return (
+      <svg {...props}>
+        <circle cx="8" cy="9" r="2.2" />
+        <circle cx="16" cy="9" r="2.2" />
+        <path d="M4.5 17.5c.6-2 2.2-3 3.5-3s2.9 1 3.5 3" />
+        <path d="M12.5 17.5c.6-2 2.2-3 3.5-3s2.9 1 3.5 3" />
+      </svg>
+    );
+  }
+  if (name === "share") {
+    return (
+      <svg {...props}>
+        <path d="M12 20.5s-6.2-4-6.2-8.4A3.5 3.5 0 0 1 12 9.2a3.5 3.5 0 0 1 6.2 2.9c0 4.4-6.2 8.4-6.2 8.4z" />
+      </svg>
+    );
+  }
+  if (name === "well") {
+    return (
+      <svg {...props}>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M12 8.5v4l2.2 1.4" />
+      </svg>
+    );
+  }
+  if (name === "journal") {
+    return (
+      <svg {...props}>
+        <path d="M7 4.5h10.2A1.8 1.8 0 0 1 19 6.3V19H8.2A2.2 2.2 0 0 0 6 21.2V6.7A2.2 2.2 0 0 1 8.2 4.5" />
+        <path d="M6 18h13" />
+      </svg>
+    );
+  }
+  if (name === "menu") {
+    return (
+      <svg {...props}>
+        <path d="M4 7h16M4 12h16M4 17h16" />
+      </svg>
+    );
+  }
   return (
-    <svg
-      className="nav-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {navigationIcons[name]}
+    <svg {...props}>
+      <path d="m12 3.6 1.7 5.1H19l-4.3 3.2 1.6 5.2L12 14.2 7.7 17.1 9.3 12 5 8.7h5.3z" />
+    </svg>
+  );
+}
+
+function Bell() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M6 9.2a6 6 0 0 1 12 0c0 4.2 1.4 5.6 1.4 5.6H4.6S6 13.4 6 9.2z" />
+      <path d="M10 18.2a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}
+
+function Chevron({ open }) {
+  return (
+    <svg className={`chevron ${open ? "is-open" : ""}`} width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m6 9 6 6 6-6" />
     </svg>
   );
 }
 
 export default function App() {
-  const [showCommunity, setShowCommunity] = useState(false);
-  const [activePage, setActivePage] = useState("circles");
-  const [activeCircleTab, setActiveCircleTab] = useState("posts");
-  const [activeShareSection, setActiveShareSection] = useState("overview");
-  const [displayName, setDisplayName] = useState(
-    () => window.localStorage.getItem("malezi-display-name") || ""
-  );
-  const [nameDraft, setNameDraft] = useState(displayName);
-  const [isEditingName, setIsEditingName] = useState(!displayName);
-  const [notice, setNotice] = useState("");
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [page, setPage] = useState("today");
+  const [circleTab, setCircleTab] = useState("communities");
+  const [shareTab, setShareTab] = useState("browse");
+  const [wellTab, setWellTab] = useState("feel");
+  const [circlesOpen, setCirclesOpen] = useState(true);
+  const [shareOpen, setShareOpen] = useState(true);
+  const [wellOpen, setWellOpen] = useState(true);
+  const [navOpen, setNavOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [focusCircleId, setFocusCircleId] = useState("");
+  const [notices, setNotices] = useState([]);
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const clearCircleFocus = useCallback(() => setFocusCircleId(""), []);
 
-  useLayoutEffect(() => {
-    window.history.scrollRestoration = "manual";
-    window.scrollTo(0, 0);
+  useEffect(() => {
+    if (!getToken()) {
+      setReady(true);
+      return;
+    }
+    api.me().then(setUser).catch(() => setUser(null)).finally(() => setReady(true));
   }, []);
 
-  function saveName(event) {
+  const loadNotices = useCallback(() => {
+    if (!getToken()) return;
+    api.notices().then(setNotices).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setNotices([]);
+      return;
+    }
+    loadNotices();
+  }, [user, page, loadNotices]);
+
+  function openPage(nextPage, tab, circleId) {
+    setPage(nextPage);
+    if (nextPage === "circles") {
+      setCirclesOpen(true);
+      if (tab) setCircleTab(tab);
+      if (circleId) setFocusCircleId(circleId);
+    }
+    if (nextPage === "share") {
+      setShareOpen(true);
+      setShareTab(tab || "browse");
+    }
+    if (nextPage === "well") {
+      setWellOpen(true);
+      setWellTab(tab || "feel");
+    }
+    setNavOpen(false);
+    window.scrollTo(0, 0);
+  }
+
+  async function openNotice(notice) {
+    setNoticesOpen(false);
+    setNavOpen(false);
+    if (!notice.read_at) {
+      try {
+        const updated = await api.readNotice(notice.id);
+        setNotices((current) => current.map((item) => item.id === notice.id ? updated : item));
+      } catch {
+        /* The room still opens if the notice cannot be marked. */
+      }
+    }
+    openPage(notice.target_page, notice.target_tab || undefined);
+  }
+
+  async function saveProfile(event) {
     event.preventDefault();
-    const name = nameDraft.trim();
-    if (!name) return;
-    window.localStorage.setItem("malezi-display-name", name);
-    setDisplayName(name);
-    setIsEditingName(false);
-    setNotice("Your display name is saved on this device.");
-    window.setTimeout(() => setNotice(""), 3000);
+    const form = new FormData(event.currentTarget);
+    try {
+      setProfileError("");
+      const updated = await api.updateProfile({
+        name: String(form.get("name") || ""),
+        stage: String(form.get("stage") || user.stage),
+        stage_note: String(form.get("stage_note") || "")
+      });
+      setUser(updated);
+      setProfileOpen(false);
+    } catch (error) {
+      setProfileError(error.message);
+    }
   }
 
-  function selectNavigationSection(pageId, sectionId) {
-    setActivePage(pageId);
-    if (pageId === "circles") setActiveCircleTab(sectionId);
-    else setActiveShareSection(sectionId);
+  async function signOut() {
+    await api.logout();
+    setUser(null);
+    setPage("today");
+    setNavOpen(false);
+    setProfileOpen(false);
   }
 
-  if (!showCommunity) {
-    return <AuthPage onExplore={() => setShowCommunity(true)} />;
+  if (!ready) {
+    return <main className="boot"><Mark /><p>Opening the village…</p></main>;
   }
+
+  if (!user) return <AuthPage onSignedIn={setUser} />;
+
+  const circleItems = user.is_moderator ? [...circleLinks, ["moderation", "Care desk"]] : circleLinks;
+  const unreadCount = notices.filter((notice) => !notice.read_at).length;
+  const roomChips = page === "circles" ? circleItems : page === "share" ? shareLinks : page === "well" ? wellLinks : null;
+  const roomTab = page === "circles" ? circleTab : page === "share" ? shareTab : wellTab;
+  const dock = [
+    ["today", "Today", "Today"],
+    ["circles", "Circles", "Kijiji Circles"],
+    ["share", "Share", "Mama Share"],
+    ["well", "Well", "MamaWell"],
+    ["journal", "Journal", "Journal"],
+    ["plus", "Plus", "Mama Plus"]
+  ];
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <a className="brand" href="#" onClick={(event) => event.preventDefault()}>
-          <span className="brand-mark" aria-hidden="true">M</span>
-          <span className="brand-copy">
-            <strong>Malezi Kijiji</strong>
-            <small>A village of care</small>
-          </span>
-        </a>
-
-        <div className="header-actions">
-          <button className="back-to-welcome" type="button" onClick={() => setShowCommunity(false)}>
-            Landing page
+      <button
+        className={`sidebar-backdrop ${navOpen ? "is-open" : ""}`}
+        type="button"
+        aria-label="Close menu"
+        tabIndex={navOpen ? 0 : -1}
+        onClick={() => setNavOpen(false)}
+      />
+      <aside className={`sidebar ${navOpen ? "is-open" : ""}`} aria-label="Village">
+        <div className="sidebar-brand-row">
+          <button className="brand brand-button" type="button" onClick={() => openPage("today")}>
+            <Mark size={40} />
+            <span className="brand-copy">
+              <strong>Malezi Kijiji</strong>
+              <small>Village desk</small>
+            </span>
           </button>
-          <form className="profile-form" onSubmit={saveName}>
-            {isEditingName ? (
-              <>
-                <label className="sr-only" htmlFor="display-name">Your display name</label>
-                <input
-                  id="display-name"
-                  value={nameDraft}
-                  onChange={(event) => setNameDraft(event.target.value)}
-                  placeholder="Your name"
-                  maxLength={50}
-                  required
-                />
-                <button className="profile-save" type="submit">Save name</button>
-              </>
-            ) : (
-              <>
-                <span className="profile-avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</span>
-                <span className="profile-greeting">Hello, <strong>{displayName}</strong></span>
-                <button
-                  className="profile-edit"
-                  type="button"
-                  onClick={() => {
-                    setNameDraft(displayName);
-                    setIsEditingName(true);
-                  }}
-                >
-                  Edit
-                </button>
-              </>
-            )}
-          </form>
+          <button className="notice-bell" type="button" aria-label={unreadCount ? `${unreadCount} new notices` : "Notices"} onClick={() => setNoticesOpen(true)}>
+            <Bell />
+            {unreadCount > 0 && <span className="count-pip">{unreadCount}</span>}
+          </button>
+          <button className="sidebar-close" type="button" aria-label="Close menu" onClick={() => setNavOpen(false)}>×</button>
         </div>
-      </header>
 
-      <div className="app-layout">
-        <aside className="sidebar">
-          <nav className="primary-nav" aria-label="Community sections">
-            {navigation.map((item) => (
-              <div className="nav-group" key={item.id}>
-                <h2 className="nav-group-title">{item.label}</h2>
-                <div className="nav-group-items">
-                  {item.sections.map((section) => {
-                    const selectedSection = item.id === "circles"
-                      ? activeCircleTab
-                      : activeShareSection === "overview" ? "browse" : activeShareSection;
-                    const isActive = activePage === item.id && selectedSection === section.id;
-                    return (
-                      <button
-                        key={section.id}
-                        className={`nav-subitem ${isActive ? "is-active" : ""}`}
-                        type="button"
-                        aria-current={isActive ? "page" : undefined}
-                        onClick={() => selectNavigationSection(item.id, section.id)}
-                      >
-                        <NavigationIcon name={section.icon} />
-                        {section.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
+        <nav className="side-nav">
+          <button className={`nav-link ${page === "today" ? "is-active" : ""}`} type="button" aria-current={page === "today" ? "page" : undefined} onClick={() => openPage("today")}>
+            <Glyph name="today" />
+            <span>Today</span>
+            {unreadCount > 0 && <span className="count-pip">{unreadCount}</span>}
+          </button>
 
-          <div className="privacy-card">
-            <span className="privacy-mark" aria-hidden="true">i</span>
-            <div>
-              <strong>Peer support, not medical care</strong>
-              <p>For health concerns, contact a qualified health worker.</p>
+          <div className={`nav-group ${page === "circles" ? "is-current" : ""}`}>
+            <div className="nav-parent">
+              <button className="nav-parent-main" type="button" onClick={() => openPage("circles", circleTab)}>
+                <Glyph name="circles" />
+                <span>Kijiji Circles</span>
+              </button>
+              <button className="nav-chevron" type="button" aria-expanded={circlesOpen} aria-label={circlesOpen ? "Collapse Kijiji Circles" : "Expand Kijiji Circles"} onClick={() => setCirclesOpen((open) => !open)}>
+                <Chevron open={circlesOpen} />
+              </button>
             </div>
-          </div>
-        </aside>
-
-        <main className="main-area">
-          <div className="page-content">
-            {activePage === "circles" ? (
-              <CirclesPage
-                displayName={displayName}
-                activeTab={activeCircleTab}
-                onActiveTabChange={setActiveCircleTab}
-              />
-            ) : (
-              <ResourceExchangePage displayName={displayName} activeSection={activeShareSection} />
+            {circlesOpen && (
+              <div className="nav-sub" role="group" aria-label="Kijiji Circles">
+                {circleItems.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={page === "circles" && circleTab === id ? "is-active" : ""}
+                    aria-current={page === "circles" && circleTab === id ? "page" : undefined}
+                    onClick={() => openPage("circles", id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
-
-            <footer className="site-footer">
-              <span>Malezi Kijiji <span className="footer-dot">·</span> No mother navigates alone</span>
-              <span>Take what helps. Leave what does not.</span>
-            </footer>
           </div>
+
+          <div className={`nav-group ${page === "share" ? "is-current" : ""}`}>
+            <div className="nav-parent">
+              <button className="nav-parent-main" type="button" onClick={() => openPage("share", shareTab)}>
+                <Glyph name="share" />
+                <span>Mama Share</span>
+              </button>
+              <button className="nav-chevron" type="button" aria-expanded={shareOpen} aria-label={shareOpen ? "Collapse Mama Share" : "Expand Mama Share"} onClick={() => setShareOpen((open) => !open)}>
+                <Chevron open={shareOpen} />
+              </button>
+            </div>
+            {shareOpen && (
+              <div className="nav-sub" role="group" aria-label="Mama Share">
+                {shareLinks.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={page === "share" && shareTab === id ? "is-active" : ""}
+                    aria-current={page === "share" && shareTab === id ? "page" : undefined}
+                    onClick={() => openPage("share", id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className={`nav-group ${page === "well" ? "is-current" : ""}`}>
+            <div className="nav-parent">
+              <button className="nav-parent-main" type="button" onClick={() => openPage("well", wellTab)}>
+                <Glyph name="well" />
+                <span>MamaWell</span>
+              </button>
+              <button className="nav-chevron" type="button" aria-expanded={wellOpen} aria-label={wellOpen ? "Collapse MamaWell" : "Expand MamaWell"} onClick={() => setWellOpen((open) => !open)}>
+                <Chevron open={wellOpen} />
+              </button>
+            </div>
+            {wellOpen && (
+              <div className="nav-sub" role="group" aria-label="MamaWell">
+                {wellLinks.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={page === "well" && wellTab === id ? "is-active" : ""}
+                    aria-current={page === "well" && wellTab === id ? "page" : undefined}
+                    onClick={() => openPage("well", id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button className={`nav-link ${page === "journal" ? "is-active" : ""}`} type="button" aria-current={page === "journal" ? "page" : undefined} onClick={() => openPage("journal")}>
+            <Glyph name="journal" />
+            <span>Journal</span>
+          </button>
+          <button className={`nav-link ${page === "plus" ? "is-active" : ""}`} type="button" aria-current={page === "plus" ? "page" : undefined} onClick={() => openPage("plus")}>
+            <Glyph name="plus" />
+            <span>Mama Plus</span>
+          </button>
+        </nav>
+
+        <button className="sidebar-user" type="button" onClick={() => { setProfileOpen(true); setNavOpen(false); }}>
+          <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+          <span className="sidebar-user-copy">
+            <strong>{user.name}</strong>
+            <small>{user.plan === "plus" ? "Mama Plus" : "Village"}</small>
+          </span>
+        </button>
+      </aside>
+
+      <div className="workspace">
+        <header className="mobile-bar">
+          <div className="mobile-bar-row">
+            <button className="menu-button" type="button" aria-label="Open menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
+              <Glyph name="menu" />
+            </button>
+            <strong>Malezi Kijiji</strong>
+            <span className="mobile-bar-actions">
+              <button className="notice-bell" type="button" aria-label={unreadCount ? `${unreadCount} new notices` : "Notices"} onClick={() => setNoticesOpen(true)}>
+                <Bell />
+                {unreadCount > 0 && <span className="count-pip">{unreadCount}</span>}
+              </button>
+              <button className="avatar-button" type="button" onClick={() => setProfileOpen(true)} aria-label="Your profile">
+                {user.name.slice(0, 1).toUpperCase()}
+              </button>
+            </span>
+          </div>
+          {roomChips && (
+            <div className="room-bar" role="tablist" aria-label="Rooms">
+              {roomChips.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={roomTab === id}
+                  className={roomTab === id ? "is-active" : ""}
+                  onClick={() => openPage(page, id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+
+        <main className="page-content">
+          {page === "today" && (
+            <HomePage
+              user={user}
+              onOpen={openPage}
+              onUpgrade={() => openPage("plus")}
+              notices={notices}
+              onOpenNotice={openNotice}
+            />
+          )}
+          {page === "circles" && (
+            <CirclesPage
+              displayName={user.name}
+              activeTab={circleTab}
+              onActiveTabChange={setCircleTab}
+              plan={user.plan}
+              isModerator={user.is_moderator}
+              onUpgrade={() => openPage("plus")}
+              focusCircleId={focusCircleId}
+              onFocusApplied={clearCircleFocus}
+            />
+          )}
+          {page === "share" && (
+            <ResourceExchangePage
+              displayName={user.name}
+              section={shareTab}
+              onSectionChange={(next) => openPage("share", next)}
+              plan={user.plan}
+              onUpgrade={() => openPage("plus")}
+            />
+          )}
+          {page === "well" && (
+            <MamaWellPage user={user} section={wellTab} onUpgrade={() => openPage("plus")} />
+          )}
+          {page === "journal" && <JournalPage user={user} onUpgrade={() => openPage("plus")} />}
+          {page === "plus" && <MembershipPage user={user} onUser={setUser} />}
+          <footer className="site-footer">
+            <span>Malezi Kijiji · No mother has to do the day alone</span>
+            <span>Peer company, not medical care</span>
+          </footer>
         </main>
       </div>
-      {notice && <div className="toast" role="status">{notice}</div>}
+
+      <nav className="dock" aria-label="Village rooms">
+        {dock.map(([id, label, full]) => (
+          <button
+            key={id}
+            type="button"
+            className={page === id ? "is-active" : ""}
+            aria-current={page === id ? "page" : undefined}
+            aria-label={full}
+            onClick={() => openPage(id, id === "circles" ? circleTab : id === "share" ? shareTab : id === "well" ? wellTab : undefined)}
+          >
+            <span className="dock-icon">
+              <Glyph name={id === "well" ? "well" : id} />
+              {id === "today" && unreadCount > 0 && <i className="dock-pip">{unreadCount}</i>}
+            </span>
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {noticesOpen && (
+        <div className="sheet-backdrop" onClick={() => setNoticesOpen(false)}>
+          <section className="sheet notice-sheet" aria-label="For you" onClick={(event) => event.stopPropagation()}>
+            <div className="sheet-heading">
+              <div>
+                <p className="kicker">For you</p>
+                <h2>{unreadCount ? `${unreadCount} new` : "You are up to date"}</h2>
+              </div>
+              <button className="icon-close" type="button" onClick={() => setNoticesOpen(false)} aria-label="Close">×</button>
+            </div>
+            {notices.length === 0 ? (
+              <p className="quiet">A host reply, a clinician reply, or an accepted Mama Share request will show up here.</p>
+            ) : (
+              <ul className="notice-list">
+                {notices.map((notice) => (
+                  <li key={notice.id}>
+                    <button type="button" className={notice.read_at ? "is-read" : ""} onClick={() => openNotice(notice)}>
+                      <strong>{notice.title}</strong>
+                      <span>{notice.body}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {profileOpen && (
+        <div className="sheet-backdrop" onClick={() => setProfileOpen(false)}>
+          <form className="sheet" onClick={(event) => event.stopPropagation()} onSubmit={saveProfile}>
+            <div className="sheet-heading">
+              <div>
+                <p className="kicker">Your place</p>
+                <h2>{user.name}</h2>
+              </div>
+              <button className="icon-close" type="button" onClick={() => setProfileOpen(false)} aria-label="Close">×</button>
+            </div>
+            <label>
+              Name other mamas see
+              <input name="name" defaultValue={user.name} maxLength={50} required />
+            </label>
+            <label>
+              Where you are
+              <select name="stage" defaultValue={user.stage}>
+                {stages.map((stage) => <option key={stage}>{stage}</option>)}
+              </select>
+            </label>
+            <label>
+              A short note
+              <input name="stage_note" defaultValue={user.stage_note} maxLength={80} placeholder="Due in June" />
+            </label>
+            {profileError && <p className="form-notice">{profileError}</p>}
+            <div className="sheet-actions">
+              <button className="text-link" type="button" onClick={signOut}>Sign out</button>
+              <button className="button button-dark" type="submit">Save</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

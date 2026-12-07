@@ -5,36 +5,69 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from ... import database
+from ..accounts import service as accounts
 
 
-def list_circles():
+def _present_circle(row, now: str) -> dict:
+    item = dict(row)
+    until = item.get("featured_until")
+    item["is_featured"] = bool(until and until > now)
+    item["joined"] = bool(item.get("joined"))
+    return item
+
+
+def list_circles(viewer_name: str | None = None):
+    viewer = viewer_name or ""
+    now = database.now_iso()
     with database.connection() as db:
         rows = db.execute(
             """
             SELECT c.*,
                 (SELECT COUNT(*) FROM circle_members m WHERE m.circle_id = c.id) AS member_count,
-                (SELECT COUNT(*) FROM posts p WHERE p.circle_id = c.id AND p.status = 'visible') AS post_count
+                (SELECT COUNT(*) FROM posts p WHERE p.circle_id = c.id AND p.status = 'visible') AS post_count,
+                CASE WHEN ? = '' THEN 0 ELSE EXISTS (
+                    SELECT 1 FROM circle_members m
+                    WHERE m.circle_id = c.id AND m.display_name = ? COLLATE NOCASE
+                ) END AS joined
             FROM circles c
-            ORDER BY c.name
-            """
+            WHERE c.visibility = 'public' OR EXISTS (
+                SELECT 1 FROM circle_members m
+                WHERE m.circle_id = c.id AND m.display_name = ? COLLATE NOCASE
+            )
+            ORDER BY CASE WHEN c.featured_until IS NOT NULL AND c.featured_until > ? THEN 0 ELSE 1 END, c.name
+            """,
+            (viewer, viewer, viewer, now)
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [_present_circle(row, now) for row in rows]
 
 
-def create_circle(creator_name: str, name: str, stage: str, description: str, welcome_message: str):
+def create_circle(
+    creator_name: str,
+    name: str,
+    stage: str,
+    description: str,
+    welcome_message: str,
+    visibility: str = "public",
+    user_id: int | None = None
+):
+    if visibility not in {"public", "private"}:
+        raise HTTPException(status_code=400, detail="Choose a public or private circle.")
+    if visibility == "private":
+        accounts.assert_private_circle(user_id)
     slug = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-") or "circle"
     circle_id = f"{slug[:40]}-{uuid4().hex[:8]}"
-    short_name = "".join(word[0] for word in name.split()[:3]).upper()
+    short_name = "".join(word[0] for word in name.split()[:3]).upper() or "C"
     with database.connection() as db:
+        accounts.assert_circle_capacity(db, user_id, creator_name)
         db.execute(
             """INSERT INTO circles
-            (id, name, short_name, stage, description, welcome_message)
-            VALUES (?, ?, ?, ?, ?, ?)""",
-            (circle_id, name, short_name, stage, description, welcome_message)
+            (id, name, short_name, stage, description, welcome_message, visibility)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (circle_id, name, short_name, stage, description, welcome_message, visibility)
         )
         db.execute(
-            "INSERT INTO circle_members (circle_id, display_name, joined_at) VALUES (?, ?, ?)",
-            (circle_id, creator_name, database.now_iso())
+            "INSERT INTO circle_members (circle_id, display_name, joined_at, user_id) VALUES (?, ?, ?, ?)",
+            (circle_id, creator_name, database.now_iso(), user_id)
         )
         row = db.execute(
             """SELECT c.*,
@@ -46,14 +79,24 @@ def create_circle(creator_name: str, name: str, stage: str, description: str, we
     return dict(row)
 
 
-def join_circle(circle_id: str, display_name: str):
+def join_circle(circle_id: str, display_name: str, user_id: int | None = None):
     with database.connection() as db:
-        circle = db.execute("SELECT id FROM circles WHERE id = ?", (circle_id,)).fetchone()
-        if not circle:
-            raise HTTPException(status_code=404, detail="Circle not found.")
+        circle = db.execute("SELECT id, visibility FROM circles WHERE id = ?", (circle_id,)).fetchone()
+        visibility = circle["visibility"] if circle else None
+    if visibility is None:
+        raise HTTPException(status_code=404, detail="Circle not found.")
+    if visibility == "private":
+        accounts.assert_private_circle(user_id)
+    with database.connection() as db:
+        already = db.execute(
+            "SELECT 1 FROM circle_members WHERE circle_id = ? AND display_name = ? COLLATE NOCASE",
+            (circle_id, display_name)
+        ).fetchone()
+        if not already:
+            accounts.assert_circle_capacity(db, user_id, display_name)
         db.execute(
-            "INSERT OR IGNORE INTO circle_members (circle_id, display_name, joined_at) VALUES (?, ?, ?)",
-            (circle_id, display_name, database.now_iso())
+            "INSERT OR IGNORE INTO circle_members (circle_id, display_name, joined_at, user_id) VALUES (?, ?, ?, ?)",
+            (circle_id, display_name, database.now_iso(), user_id)
         )
         row = db.execute(
             "SELECT circle_id, display_name, joined_at FROM circle_members WHERE circle_id = ? AND display_name = ?",
@@ -83,10 +126,18 @@ def list_posts(circle_id: str):
     return result
 
 
-def create_post(circle_id: str, author_name: str, title: str, body: str, post_type: str = "story"):
+def create_post(
+    circle_id: str,
+    author_name: str,
+    title: str,
+    body: str,
+    post_type: str = "story",
+    user_id: int | None = None
+):
     with database.connection() as db:
         if not db.execute("SELECT 1 FROM circles WHERE id = ?", (circle_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Circle not found.")
+        accounts.assert_post_capacity(db, user_id, author_name)
         db.execute(
             """INSERT INTO posts
             (circle_id, author_name, post_type, title, body, created_at)

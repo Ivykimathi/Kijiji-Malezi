@@ -12,6 +12,14 @@ const categories = [
   "Feeding"
 ];
 
+function opensIn(item) {
+  const hours = Number(item.preview_hours || 0);
+  const minutes = Number(item.preview_minutes || 0);
+  if (hours >= 1) return hours === 1 ? "Opens in 1 hour" : `Opens in ${hours} hours`;
+  if (minutes >= 1) return minutes === 1 ? "Opens in 1 minute" : `Opens in ${minutes} minutes`;
+  return "Opens in a few minutes";
+}
+
 const emptyListing = {
   title: "",
   category: "Baby clothes",
@@ -20,18 +28,31 @@ const emptyListing = {
   location: ""
 };
 
+function requestLabel(status) {
+  return {
+    pending: "Requested",
+    accepted: "Accepted",
+    rejected: "Declined",
+    collecting: "Collection arranged",
+    completed: "Completed",
+    cancelled: "Cancelled",
+    expired: "Expired"
+  }[status] || status;
+}
+
 function formatDate(value) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(new Date(value));
 }
 
-export default function ResourceExchangePage({ displayName, activeSection = "overview" }) {
+export default function ResourceExchangePage({ displayName, section = "browse", onSectionChange = () => {}, plan = "free", onUpgrade = () => {} }) {
   const [resources, setResources] = useState([]);
   const [myRequests, setMyRequests] = useState([]);
   const [category, setCategory] = useState("All items");
   const [listing, setListing] = useState(emptyListing);
   const [requestingId, setRequestingId] = useState(null);
   const [requestNote, setRequestNote] = useState("");
-  const [showListingForm, setShowListingForm] = useState(false);
+  const [arrangeId, setArrangeId] = useState(null);
+  const [handoverNote, setHandoverNote] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -39,14 +60,14 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
   const loadResources = useCallback(async () => {
     try {
       setError("");
-      const data = await api.getResources(category === "All items" ? "" : category);
+      const data = await api.getResources(category === "All items" ? "" : category, plan === "plus" ? "open" : "village");
       setResources(data);
     } catch (loadError) {
       setError(loadError.message);
     } finally {
       setLoading(false);
     }
-  }, [category]);
+  }, [category, plan]);
 
   const loadRequests = useCallback(async () => {
     if (!displayName) {
@@ -62,33 +83,19 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
 
   useEffect(() => { loadResources(); }, [loadResources]);
   useEffect(() => { loadRequests(); }, [loadRequests]);
-  useEffect(() => {
-    if (activeSection === "overview") return undefined;
-    if (activeSection === "offer") setShowListingForm(true);
-
-    const targetId = activeSection === "requests"
-      ? "my-requests"
-      : activeSection === "offer"
-        ? "listing-form"
-        : "resource-catalog";
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeSection]);
 
   async function submitListing(event) {
     event.preventDefault();
     if (!displayName) {
-      setError("Add your display name in the top bar before offering an item.");
+      setError("Add your name in your profile before offering an item.");
       return;
     }
     try {
       setError("");
       await api.createResource({ ...listing, owner_name: displayName });
       setListing(emptyListing);
-      setShowListingForm(false);
       await loadResources();
+      onSectionChange("browse");
       setSuccess("Your item is listed. Thank you for passing it on.");
     } catch (submitError) {
       setError(submitError.message);
@@ -98,7 +105,7 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
   async function submitRequest(event, resourceId) {
     event.preventDefault();
     if (!displayName) {
-      setError("Add your display name in the top bar before requesting an item.");
+      setError("Add your name in your profile before requesting an item.");
       return;
     }
     try {
@@ -116,14 +123,40 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
     }
   }
 
-  async function updateStatus(requestId, status) {
+  function saveLabel(item) {
+    if (item.saved) return "Saved";
+    return plan === "plus" ? "Save" : "Save with Plus";
+  }
+
+  async function toggleSave(item) {
+    if (plan !== "plus") {
+      setError("Saving an item for later is part of Mama Plus.");
+      return;
+    }
     try {
       setError("");
-      await api.updateRequestStatus(requestId, displayName, status);
+      await api.saveResource(item.id, !item.saved);
+      await loadResources();
+    } catch (saveError) {
+      setError(saveError.message);
+    }
+  }
+
+  async function updateStatus(requestId, status, note = "") {
+    try {
+      setError("");
+      await api.updateRequestStatus(requestId, displayName, status, note);
+      setArrangeId(null);
+      setHandoverNote("");
       await Promise.all([loadResources(), loadRequests()]);
-      setSuccess(status === "accepted"
-        ? "You accepted the request. The requester can now arrange a handover."
-        : "Exchange marked as complete. Thank you for supporting another mother.");
+      const messages = {
+        accepted: "You accepted the request. Next, agree a public place and time.",
+        rejected: "You declined. The item can be requested again.",
+        cancelled: "That request is closed.",
+        collecting: "The meeting is written down. The mother who asked confirms once she has the item.",
+        completed: "Handover confirmed. This item has found a home."
+      };
+      setSuccess(messages[status] || "Updated.");
     } catch (updateError) {
       setError(updateError.message);
     }
@@ -135,29 +168,43 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
     return () => window.clearTimeout(timer);
   }, [success]);
 
+  const intro = section === "requests"
+    ? ["Your handovers.", "A request is not a handover. The donor accepts, you arrange collection, then you confirm."]
+    : section === "offer"
+      ? ["Pass it on.", "List something in good condition. Nothing here is for sale, and the first meeting stays in a public place."]
+      : ["Something useful.", "Baby things move through this village. Offer what you are done with, or ask for what you need. Nothing here is for sale."];
+
   return (
     <section className="share-page">
       <header className="page-intro share-page-intro">
         <div>
-          <p className="eyebrow">MAMA SHARE <span className="eyebrow-divider">/</span> RESOURCE EXCHANGE</p>
-          <h1>Share what helps.</h1>
-          <p>Offer useful items or request something from another mother in the community.</p>
+          <p className="kicker">Mama Share</p>
+          <h1>{intro[0]}</h1>
+          <p>{intro[1]}</p>
         </div>
-        <div className="intro-action">
-          <button className="button button-dark" onClick={() => setShowListingForm((visible) => !visible)}>
-            {showListingForm ? "Close form" : "Offer an item"} <span aria-hidden="true">{showListingForm ? "−" : "+"}</span>
-          </button>
-        </div>
+        {section !== "offer" && (
+          <div className="intro-action">
+            <button className="button button-dark" type="button" onClick={() => onSectionChange("offer")}>
+              Offer an item <span aria-hidden="true">+</span>
+            </button>
+          </div>
+        )}
       </header>
 
-      {error && <div className="inline-alert" role="alert">{error}<button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
+      {error && (
+        <div className="inline-alert" role="alert">
+          <span>{error}</span>
+          {error.includes("Mama Plus") && <button type="button" onClick={onUpgrade}>See Mama Plus</button>}
+          <button onClick={() => setError("")} aria-label="Dismiss error">×</button>
+        </div>
+      )}
       {success && <div className="inline-success" role="status">{success}</div>}
 
-      {showListingForm && (
+      {section === "offer" && (
         <section className="listing-form-panel" id="listing-form" aria-labelledby="listing-form-title">
           <div className="form-panel-heading">
-            <div><p className="eyebrow">PASS IT ON</p><h2 id="listing-form-title">Offer an item to another mother</h2></div>
-            <button className="icon-close" onClick={() => setShowListingForm(false)} aria-label="Close form">×</button>
+            <div><p className="kicker">Pass it on</p><h2 id="listing-form-title">Offer an item to another mother</h2></div>
+            <button className="icon-close" type="button" onClick={() => onSectionChange("browse")} aria-label="Close form">×</button>
           </div>
           <form className="listing-form" onSubmit={submitListing}>
             <label>
@@ -206,19 +253,22 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
               />
             </label>
             <div className="form-panel-foot">
-              <span>No payments. Please arrange a safe handover directly.</span>
+              <span>No payment. Meet in a public place and bring only what you are happy to hand over.</span>
               <button className="button button-dark" type="submit">List this item <span aria-hidden="true">→</span></button>
             </div>
           </form>
         </section>
       )}
 
-      <div className="share-content-layout">
+      {section === "browse" && <div className="share-content-layout">
         <div className="resource-catalog" id="resource-catalog">
           <div className="section-heading resource-heading">
-            <div><p className="eyebrow">FROM MOTHER TO MOTHER</p><h2>Find something useful</h2></div>
+            <div><p className="kicker">From one mother to another</p><h2>Available now</h2></div>
             <span className="catalog-count">{resources.length} items</span>
           </div>
+          {resources.some((item) => item.preview_only) && (
+            <p className="first-look-note">A few new items are in first look. Mama Plus sees them for 12 hours, then they open to the whole village.</p>
+          )}
           <div className="category-filters" role="group" aria-label="Filter by item category">
             {categories.map((item) => (
               <button
@@ -238,16 +288,29 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
               <span className="empty-catalog-mark" aria-hidden="true">M</span>
               <h3>Nothing listed in this category just yet</h3>
               <p>Check back soon, or offer something your family no longer needs.</p>
-              <button className="text-button" onClick={() => setShowListingForm(true)}>Offer an item <span aria-hidden="true">→</span></button>
+              <button className="text-button" type="button" onClick={() => onSectionChange("offer")}>Offer an item <span aria-hidden="true">→</span></button>
             </div>
           ) : (
             <div className="resource-grid">
-              {resources.map((item, index) => (
-                <article className={`resource-card resource-card-${index % 4 + 1}`} key={item.id}>
+              {resources.map((item) => (
+                <article className={`resource-card ${item.preview_only ? "is-held" : ""}`} key={item.id}>
                   <div className="resource-card-content">
+                    {item.preview_only ? (
+                      <div className="preview-lock">
+                        <span>First look · {item.category}</span>
+                        <h3>{item.title}</h3>
+                        <p className="preview-wait">{opensIn(item)}</p>
+                        <p>Just offered by {item.owner_name}. Mama Plus can open it now.</p>
+                        <button className="request-button" type="button" onClick={onUpgrade}>See it with Mama Plus</button>
+                      </div>
+                    ) : (
+                    <>
                     <span className="resource-category-label">{item.category}</span>
-                    <div className="resource-card-title-row">
-                      <h3>{item.title}</h3>
+                    <h3>{item.title}</h3>
+                    <div className="resource-chips">
+                      <button className={`save-chip ${item.saved ? "is-saved" : ""}`} type="button" onClick={() => toggleSave(item)} aria-label={saveLabel(item)}>
+                        {saveLabel(item)}
+                      </button>
                       <span className="resource-condition">{item.condition}</span>
                     </div>
                     <p className="resource-description">{item.description}</p>
@@ -277,8 +340,10 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
                     ) : (
                       <div className="resource-status">
                         <span className={`status-dot ${item.status}`} />
-                        {item.status === "requested" ? "A request is in progress" : "This item has found a home"}
+                        {item.status === "exchanged" ? "This item has found a home" : "Held for one request"}
                       </div>
+                    )}
+                    </>
                     )}
                   </div>
                 </article>
@@ -289,7 +354,7 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
 
         <aside className="share-sidebar">
           <div className="share-values-card">
-            <p className="eyebrow">HOW MAMA SHARE WORKS</p>
+            <p className="kicker">How Mama Share works</p>
             <ol>
               <li><span>01</span><div><strong>Find or offer</strong><p>Browse useful essentials or list something in good condition.</p></div></li>
               <li><span>02</span><div><strong>Make a request</strong><p>Send a note to the mother offering the item.</p></div></li>
@@ -298,10 +363,19 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
             <div className="share-values-foot">Kindness travels both ways.</div>
           </div>
 
+          <div className="safe-handover-card">
+            <span className="safe-mark" aria-hidden="true">i</span>
+            <div><strong>A note on safe handovers</strong><p>Keep your first meeting in a public place and bring someone you trust. Share only the contact details you are comfortable sharing.</p></div>
+          </div>
+        </aside>
+      </div>}
+
+      {section === "requests" && (
+        <div className="requests-layout">
           <div className="my-requests-card" id="my-requests">
-            <div className="my-requests-heading"><div><p className="eyebrow">KEEP IN THE LOOP</p><h3>Your requests</h3></div><span className="request-count">{myRequests.length}</span></div>
+            <div className="my-requests-heading"><div><p className="kicker">Your handovers</p><h3>Requests</h3></div><span className="request-count">{myRequests.length}</span></div>
             {!displayName ? (
-              <p className="requests-empty">Add your name in the top bar to keep track of requests you make.</p>
+              <p className="requests-empty">Add your name in your profile to keep track of requests you make.</p>
             ) : myRequests.length === 0 ? (
               <p className="requests-empty">Your requests will appear here. When you find an item, send a note to its donor.</p>
             ) : (
@@ -309,25 +383,58 @@ export default function ResourceExchangePage({ displayName, activeSection = "ove
                 {myRequests.map((request) => (
                   <article className="my-request" key={request.id}>
                     <div><strong>{request.resource_title}</strong><span>Shared by {request.owner_name}</span></div>
-                    <span className={`request-status status-${request.status}`}>{request.status}</span>
-                    {request.viewer_role === "owner" && request.status === "pending" && (
-                      <button className="complete-button" onClick={() => updateStatus(request.id, "accepted")}>Accept request</button>
-                    )}
-                    {request.viewer_role === "requester" && request.status === "accepted" && (
-                      <button className="complete-button" onClick={() => updateStatus(request.id, "completed")}>Confirm exchange complete</button>
-                    )}
+                    <span className={`request-status status-${request.status}`}>{requestLabel(request.status)}</span>
+                    {request.handover_note ? <p className="requests-empty">{request.handover_note}</p> : null}
+                    <div className="request-actions">
+                      {request.viewer_role === "owner" && request.status === "pending" && (
+                        <>
+                          <button className="complete-button" type="button" onClick={() => updateStatus(request.id, "accepted")}>Accept</button>
+                          <button className="text-button" type="button" onClick={() => updateStatus(request.id, "rejected")}>Decline</button>
+                        </>
+                      )}
+                      {request.viewer_role === "requester" && request.status === "pending" && (
+                        <button className="text-button" type="button" onClick={() => updateStatus(request.id, "cancelled")}>Cancel request</button>
+                      )}
+                      {request.status === "accepted" && arrangeId !== request.id && (
+                        <button className="complete-button" type="button" onClick={() => { setArrangeId(request.id); setHandoverNote(""); }}>Arrange handover</button>
+                      )}
+                      {arrangeId === request.id && (
+                        <form className="request-actions" onSubmit={(event) => {
+                          event.preventDefault();
+                          if (handoverNote.trim().length < 4) {
+                            setError("Say where and when you will meet.");
+                            return;
+                          }
+                          updateStatus(request.id, "collecting", handoverNote.trim());
+                        }}>
+                          <input
+                            value={handoverNote}
+                            onChange={(event) => setHandoverNote(event.target.value)}
+                            placeholder="Saturday, noon, at the mall entrance"
+                            maxLength={200}
+                            aria-label="Where and when to meet"
+                          />
+                          <button className="complete-button" type="submit">Save the plan</button>
+                        </form>
+                      )}
+                      {request.viewer_role === "requester" && request.status === "collecting" && (
+                        <button className="complete-button" type="button" onClick={() => updateStatus(request.id, "completed")}>Confirm handover</button>
+                      )}
+                      {request.viewer_role === "owner" && (request.status === "accepted" || request.status === "collecting") && (
+                        <button className="text-button" type="button" onClick={() => updateStatus(request.id, "cancelled")}>Cancel handover</button>
+                      )}
+                    </div>
                   </article>
                 ))}
               </div>
             )}
           </div>
-
           <div className="safe-handover-card">
             <span className="safe-mark" aria-hidden="true">i</span>
             <div><strong>A note on safe handovers</strong><p>Keep your first meeting in a public place and bring someone you trust. Share only the contact details you are comfortable sharing.</p></div>
           </div>
-        </aside>
-      </div>
+        </div>
+      )}
     </section>
   );
 }

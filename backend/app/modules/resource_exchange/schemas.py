@@ -50,7 +50,8 @@ class CreateRequestInput(BaseModel):
 
 class UpdateRequestStatusInput(BaseModel):
     actor_name: str = Field(min_length=1, max_length=50)
-    status: Literal["accepted", "completed"]
+    status: Literal["accepted", "rejected", "cancelled", "collecting", "completed"]
+    handover_note: str = Field(default="", max_length=200)
 
     @field_validator("actor_name")
     @classmethod

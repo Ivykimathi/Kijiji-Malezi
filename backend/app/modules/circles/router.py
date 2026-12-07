@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from ..accounts.deps import optional_user, require_moderator
 from . import service
 from .schemas import (
     CreateCommentInput,
@@ -16,24 +17,28 @@ router = APIRouter(tags=["Kijiji Circles"])
 
 
 @router.get("/circles")
-def get_circles():
-    return service.list_circles()
+def get_circles(user=Depends(optional_user)):
+    return service.list_circles(user["name"] if user else None)
 
 
 @router.post("/circles", status_code=201)
-def create_circle(payload: CreateCircleInput):
+def create_circle(payload: CreateCircleInput, user=Depends(optional_user)):
+    creator = user["name"] if user else payload.creator_name
     return service.create_circle(
-        payload.creator_name,
+        creator,
         payload.name,
         payload.stage,
         payload.description,
-        payload.welcome_message
+        payload.welcome_message,
+        payload.visibility,
+        user["id"] if user else None
     )
 
 
 @router.post("/circles/{circle_id}/join", status_code=201)
-def join_circle(circle_id: str, payload: JoinCircleInput):
-    return service.join_circle(circle_id, payload.display_name)
+def join_circle(circle_id: str, payload: JoinCircleInput, user=Depends(optional_user)):
+    name = user["name"] if user else payload.display_name
+    return service.join_circle(circle_id, name, user["id"] if user else None)
 
 
 @router.get("/circles/{circle_id}/posts")
@@ -42,13 +47,15 @@ def get_posts(circle_id: str):
 
 
 @router.post("/circles/{circle_id}/posts", status_code=201)
-def create_post(circle_id: str, payload: CreatePostInput):
+def create_post(circle_id: str, payload: CreatePostInput, user=Depends(optional_user)):
+    author = user["name"] if user else payload.author_name
     return service.create_post(
         circle_id,
-        payload.author_name,
+        author,
         payload.title,
         payload.body,
-        payload.post_type
+        payload.post_type,
+        user["id"] if user else None
     )
 
 
@@ -68,13 +75,13 @@ def report_comment(comment_id: int, payload: ReportContentInput):
 
 
 @router.get("/moderation/reports")
-def get_moderation_reports():
+def get_moderation_reports(_moderator=Depends(require_moderator)):
     return service.list_moderation_reports()
 
 
 @router.patch("/moderation/reports/{report_id}")
-def resolve_moderation_report(report_id: int, payload: ResolveReportInput):
-    return service.resolve_report(report_id, payload.moderator_name, payload.action)
+def resolve_moderation_report(report_id: int, payload: ResolveReportInput, moderator=Depends(require_moderator)):
+    return service.resolve_report(report_id, moderator["name"], payload.action)
 
 
 @router.get("/circles/{circle_id}/events")
