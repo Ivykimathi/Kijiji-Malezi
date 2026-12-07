@@ -18,6 +18,7 @@ class RegisterInput(BaseModel):
     password: str = Field(min_length=8, max_length=80)
     stage: Stage = "Pregnancy"
     stage_note: str = Field(default="", max_length=80)
+    plan: Literal["free", "plus"] = "free"
 
     @field_validator("name")
     @classmethod

@@ -69,6 +69,7 @@ def create_circle(
             "INSERT INTO circle_members (circle_id, display_name, joined_at, user_id) VALUES (?, ?, ?, ?)",
             (circle_id, creator_name, database.now_iso(), user_id)
         )
+        accounts.notice_circle_opened(db, user_id, creator_name, circle_id, name, visibility)
         row = db.execute(
             """SELECT c.*,
                 (SELECT COUNT(*) FROM circle_members m WHERE m.circle_id = c.id) AS member_count,
@@ -217,6 +218,7 @@ def create_event(
             )
         )
         event_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        accounts.notice_gathering(db, circle_id, host_name, title, event_id)
         row = db.execute(
             """SELECT e.*,
                 (SELECT COUNT(*) FROM event_rsvps r WHERE r.event_id = e.id) AS rsvp_count,
@@ -237,10 +239,12 @@ def rsvp_to_event(event_id: int, display_name: str):
             raise HTTPException(status_code=404, detail="Event not found.")
         if event["starts_at"] <= database.now_iso():
             raise HTTPException(status_code=409, detail="This event has already started.")
-        db.execute(
+        cursor = db.execute(
             "INSERT OR IGNORE INTO event_rsvps (event_id, display_name, created_at) VALUES (?, ?, ?)",
             (event_id, display_name, database.now_iso())
         )
+        if cursor.rowcount:
+            accounts.notice_rsvp(db, event_id, display_name)
         count = db.execute(
             "SELECT COUNT(*) FROM event_rsvps WHERE event_id = ?",
             (event_id,)

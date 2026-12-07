@@ -39,6 +39,17 @@ class AccountTests(unittest.TestCase):
             accounts.login("zawadi@malezi.test", "wrong-password")
         self.assertEqual(error.exception.status_code, 401)
 
+    def test_a_new_mama_can_choose_plus_as_she_joins(self):
+        joined = accounts.register("Asha", "asha.plus@malezi.test", "welcome123", "Pregnancy", "", "plus")
+        self.assertEqual(joined["user"]["plan"], "plus")
+        with database.connection() as db:
+            payment = db.execute(
+                "SELECT amount_kes, detail FROM payments WHERE user_id = ?",
+                (joined["user"]["id"],)
+            ).fetchone()
+        self.assertEqual(payment["amount_kes"], 499)
+        self.assertIn("Mama Plus", payment["detail"])
+
     def test_free_mama_cannot_open_a_third_circle_or_a_private_one(self):
         created = accounts.register("Amina", "amina-limit@malezi.test", "welcome123", "Pregnancy", "")
         user = created["user"]
@@ -186,6 +197,102 @@ class AccountTests(unittest.TestCase):
         self.assertTrue(all(event["circle_id"] and event["circle_name"] for event in home["upcoming_events"]))
         own = accounts.home_for(plus)
         self.assertIn(private["id"], [event["circle_id"] for event in own["upcoming_events"]])
+
+    def test_an_offer_a_gathering_and_a_circle_leave_a_notice_but_a_post_does_not(self):
+        asha = accounts.register("Asha", "asha.village@malezi.test", "welcome123", "Pregnancy", "")["user"]
+        zawadi = accounts.register("Zawadi", "zawadi.village@malezi.test", "welcome123", "Newborn", "")["user"]
+        plus = accounts.subscribe(zawadi, "month")["user"]
+        care = accounts.login("care@malezi.test", "village-care")["user"]
+
+        listing = resources.create_resource(
+            "Zawadi", "Cotton wrap", "Baby clothes", "Gently used", "A soft wrap.", "South B"
+        )
+        offered = [item for item in accounts.list_notices(asha) if item["kind"] == "item_offered"]
+        self.assertEqual(len(offered), 1)
+        self.assertEqual(offered[0]["target_page"], "share")
+        self.assertEqual(offered[0]["target_tab"], "browse")
+        self.assertIn("Cotton wrap", offered[0]["body"])
+        self.assertNotIn("South B", offered[0]["body"])
+        self.assertNotIn("soft wrap", offered[0]["body"].lower())
+        self.assertFalse(any(item["kind"] == "item_offered" for item in accounts.list_notices(plus)))
+
+        settled = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(timespec="seconds")
+        with database.connection() as db:
+            db.execute("UPDATE resources SET created_at = ? WHERE id = ?", (settled, listing["id"]))
+        first = resources.create_request(listing["id"], "Asha", "I can meet this week.", asha["id"])
+        received = [item for item in accounts.list_notices(plus) if item["kind"] == "request_received"]
+        self.assertEqual(len(received), 1)
+        self.assertEqual(received[0]["target_tab"], "requests")
+        self.assertIn("accept or decline", received[0]["body"])
+        self.assertFalse(any(item["kind"] == "request_received" for item in accounts.list_notices(asha)))
+
+        resources.update_request_status(first["id"], "Asha", "cancelled")
+        withdrawn = [item for item in accounts.list_notices(plus) if item["kind"] == "request_withdrawn"]
+        self.assertEqual(len(withdrawn), 1)
+        self.assertIn("Cotton wrap", withdrawn[0]["body"])
+        self.assertFalse(any(item["kind"] == "request_withdrawn" for item in accounts.list_notices(asha)))
+
+        second = resources.create_request(listing["id"], "Asha", "I can still collect it.", asha["id"])
+        resources.update_request_status(second["id"], "Zawadi", "rejected")
+        declined = [item for item in accounts.list_notices(asha) if item["kind"] == "request_declined"]
+        self.assertEqual(len(declined), 1)
+        self.assertIn("will not come to you", declined[0]["body"])
+        self.assertFalse(any(item["kind"] == "request_declined" for item in accounts.list_notices(plus)))
+        care_kinds = {item["kind"] for item in accounts.list_notices(care)}
+        self.assertTrue(care_kinds.isdisjoint({"request_received", "request_withdrawn", "request_declined", "request_accepted"}))
+
+        soon = datetime.now(timezone.utc) + timedelta(days=3)
+        event = circles.create_event(
+            "expecting-mothers",
+            "Zawadi",
+            "A quiet afternoon",
+            "Tea and a short check-in.",
+            soon,
+            "In person",
+            "Junction mall, daytime"
+        )
+        gatherings = [item for item in accounts.list_notices(asha) if item["kind"] == "gathering"]
+        self.assertEqual(len(gatherings), 1)
+        self.assertEqual(gatherings[0]["target_page"], "circles")
+        self.assertEqual(gatherings[0]["target_tab"], "events")
+        self.assertEqual(gatherings[0]["target_id"], "expecting-mothers")
+        self.assertFalse(any(item["kind"] == "gathering" for item in accounts.list_notices(plus)))
+
+        circles.rsvp_to_event(event["id"], "Asha")
+        circles.rsvp_to_event(event["id"], "Asha")
+        coming = [item for item in accounts.list_notices(plus) if item["kind"] == "rsvp"]
+        self.assertEqual(len(coming), 1)
+        self.assertEqual(coming[0]["target_id"], "expecting-mothers")
+        self.assertIn("A quiet afternoon", coming[0]["body"])
+        self.assertFalse(any(item["kind"] == "rsvp" for item in accounts.list_notices(asha)))
+
+        opened = circles.create_circle(
+            "Asha", "Afternoon rest", "Pregnancy", "A small public circle.", "Welcome.", "public", asha["id"]
+        )
+        circle_notes = [item for item in accounts.list_notices(plus) if item["kind"] == "circle_opened"]
+        self.assertEqual(len(circle_notes), 1)
+        self.assertEqual(circle_notes[0]["target_tab"], "communities")
+        self.assertEqual(circle_notes[0]["target_id"], opened["id"])
+        self.assertFalse(any(item["kind"] == "circle_opened" for item in accounts.list_notices(asha)))
+
+        private = circles.create_circle(
+            "Zawadi", "Just us two", "Newborn", "A private circle.", "Welcome.", "private", plus["id"]
+        )
+        self.assertFalse(any(
+            item["kind"] == "circle_opened" and item["target_id"] == private["id"]
+            for item in accounts.list_notices(asha)
+        ))
+
+        before = len(accounts.list_notices(asha)) + len(accounts.list_notices(plus)) + len(accounts.list_notices(care))
+        circles.join_circle("expecting-mothers", "Asha", asha["id"])
+        post = circles.create_post(
+            "expecting-mothers", "Asha", "A quiet note", "Nothing for the bell.", "story", asha["id"]
+        )
+        circles.add_comment(post["id"], "Zawadi", "Glad you are here.")
+        after = len(accounts.list_notices(asha)) + len(accounts.list_notices(plus)) + len(accounts.list_notices(care))
+        self.assertEqual(before, after)
+        kinds = {item["kind"] for item in accounts.list_notices(asha) + accounts.list_notices(plus) + accounts.list_notices(care)}
+        self.assertNotIn("post", kinds)
 
 
 if __name__ == "__main__":

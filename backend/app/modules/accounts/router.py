@@ -24,7 +24,9 @@ def _bearer(authorization: str | None) -> str:
 
 @router.post("/auth/register", status_code=201)
 def register(payload: RegisterInput):
-    return service.register(payload.name, payload.email, payload.password, payload.stage, payload.stage_note)
+    return service.register(
+        payload.name, payload.email, payload.password, payload.stage, payload.stage_note, payload.plan
+    )
 
 
 @router.post("/auth/login")

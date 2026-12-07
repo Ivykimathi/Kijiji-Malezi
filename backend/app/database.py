@@ -291,6 +291,9 @@ def init_db():
         if "featured_until" not in circle_columns:
             db.execute("ALTER TABLE circles ADD COLUMN featured_until TEXT")
         member_columns = {row["name"] for row in db.execute("PRAGMA table_info(circle_members)")}
+        notice_columns = {row["name"] for row in db.execute("PRAGMA table_info(notices)")}
+        if "target_id" not in notice_columns:
+            db.execute("ALTER TABLE notices ADD COLUMN target_id TEXT NOT NULL DEFAULT ''")
         if "user_id" not in member_columns:
             db.execute("ALTER TABLE circle_members ADD COLUMN user_id INTEGER")
         request_columns = {row["name"] for row in db.execute("PRAGMA table_info(resource_requests)")}

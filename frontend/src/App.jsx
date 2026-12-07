@@ -184,7 +184,7 @@ export default function App() {
         /* The room still opens if the notice cannot be marked. */
       }
     }
-    openPage(notice.target_page, notice.target_tab || undefined);
+    openPage(notice.target_page, notice.target_tab || undefined, notice.target_id || undefined);
   }
 
   async function saveProfile(event) {
@@ -471,7 +471,7 @@ export default function App() {
               <button className="icon-close" type="button" onClick={() => setNoticesOpen(false)} aria-label="Close">×</button>
             </div>
             {notices.length === 0 ? (
-              <p className="quiet">A host reply, a clinician reply, or an accepted Mama Share request will show up here.</p>
+              <p className="quiet">An offered item, a gathering, a new circle, a host reply, a clinician reply, or a Mama Share request will show up here. Circle posts stay in the conversation.</p>
             ) : (
               <ul className="notice-list">
                 {notices.map((notice) => (

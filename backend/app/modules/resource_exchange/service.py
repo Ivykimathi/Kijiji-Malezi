@@ -91,6 +91,7 @@ def create_resource(owner_name: str, title: str, category: str, condition: str, 
             (owner_name, title, category, condition, description, location, database.now_iso())
         )
         resource_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        accounts.notice_item_offered(db, owner_name, title, resource_id)
         return dict(db.execute("SELECT * FROM resources WHERE id = ?", (resource_id,)).fetchone())
 
 
@@ -118,6 +119,9 @@ def create_request(resource_id: int, requester_name: str, note: str, user_id: in
         )
         request_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
         db.execute("UPDATE resources SET status = 'requested' WHERE id = ?", (resource_id,))
+        accounts.notice_request_received(
+            db, resource["owner_name"], user_id, requester_name, resource["title"], request_id
+        )
         return dict(db.execute("SELECT * FROM resource_requests WHERE id = ?", (request_id,)).fetchone())
 
 
@@ -183,7 +187,13 @@ def update_request_status(request_id: int, actor_name: str, status: str, handove
             )
         else:
             db.execute("UPDATE resource_requests SET status = ? WHERE id = ?", (status, request_id))
+        actor_id = accounts._user_id_for_name(db, actor_name)
         if status == "accepted":
+            others = db.execute(
+                """SELECT id, user_id, requester_name FROM resource_requests
+                WHERE resource_id = ? AND id != ? AND status = 'pending'""",
+                (request["resource_id"], request_id)
+            ).fetchall()
             db.execute(
                 """UPDATE resource_requests SET status = 'rejected'
                 WHERE resource_id = ? AND id != ? AND status = 'pending'""",
@@ -192,11 +202,50 @@ def update_request_status(request_id: int, actor_name: str, status: str, handove
             accounts.notice_request_accepted(
                 db,
                 request["user_id"],
-                accounts._user_id_for_name(db, actor_name),
+                actor_id,
                 request["owner_name"],
                 request["resource_title"],
                 request_id,
                 request["requester_name"]
+            )
+            for other in others:
+                accounts.notice_request_declined(
+                    db,
+                    other["user_id"],
+                    other["requester_name"],
+                    actor_id,
+                    request["owner_name"],
+                    request["resource_title"],
+                    other["id"]
+                )
+        elif status == "rejected" and owner:
+            accounts.notice_request_declined(
+                db,
+                request["user_id"],
+                request["requester_name"],
+                actor_id,
+                request["owner_name"],
+                request["resource_title"],
+                request_id
+            )
+        elif status == "cancelled" and requester and current == "pending":
+            accounts.notice_request_withdrawn(
+                db,
+                request["owner_name"],
+                request["user_id"],
+                request["requester_name"],
+                request["resource_title"],
+                request_id
+            )
+        elif status == "cancelled" and owner:
+            accounts.notice_request_declined(
+                db,
+                request["user_id"],
+                request["requester_name"],
+                actor_id,
+                request["owner_name"],
+                request["resource_title"],
+                request_id
             )
         if resource_status == "release":
             _release_resource_if_idle(db, request["resource_id"])

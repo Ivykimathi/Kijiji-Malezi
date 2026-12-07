@@ -7,15 +7,21 @@ const stages = ["Pregnancy", "Newborn", "First year", "Toddler", "Caregiver"];
 const stories = [
   {
     title: "A circle for your season",
-    text: "Pregnancy, the first weeks, the long first year. Sit with mamas who are in it now, not a crowd of everyone at once."
+    text: "Pregnancy, the first weeks, the long first year. Sit with mamas who are in it now, not a crowd of everyone at once.",
+    image: "/landing/circle-mothers.jpg",
+    alt: "Two mothers sharing tea, one pregnant and one holding a baby"
   },
   {
     title: "Pass on what still has life",
-    text: "Wraps, bottles, a blanket that is finished with your house. Mama Share is a handover between mothers. Nothing on it is for sale."
+    text: "Wraps, bottles, a blanket that is finished with your house. Mama Share is a handover between mothers. Nothing on it is for sale.",
+    image: "/landing/baby-clothes.jpg",
+    alt: "A folded lilac wrap, a knitted blanket, and a pair of baby booties"
   },
   {
     title: "Company, when you want it",
-    text: "A short online check-in or a public meetup. Come to listen. Leave when the baby says so."
+    text: "A short online check-in or a public meetup. Come to listen. Leave when the baby says so.",
+    image: "/landing/quiet-visit.jpg",
+    alt: "A mother sitting by a window with her baby on her lap"
   }
 ];
 
@@ -24,6 +30,7 @@ export default function AuthPage({ onSignedIn }) {
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [planChoice, setPlanChoice] = useState("free");
   const isRegistering = mode === "register";
 
   function switchMode(nextMode) {
@@ -57,7 +64,8 @@ export default function AuthPage({ onSignedIn }) {
           email: String(form.get("email") || ""),
           password: String(form.get("password") || ""),
           stage: String(form.get("stage") || "Pregnancy"),
-          stage_note: String(form.get("stage_note") || "")
+          stage_note: String(form.get("stage_note") || ""),
+          plan: planChoice === "plus" ? "plus" : "free"
         })
         : await api.login({
           email: String(form.get("email") || ""),
@@ -116,29 +124,45 @@ export default function AuthPage({ onSignedIn }) {
               </div>
               <p className="hero-note">Amina is expecting. Njeri, on Mama Plus, is six weeks in. Both are here so you can see the difference.</p>
             </div>
+            <figure className="hero-stage">
+              <img
+                className="hero-photo"
+                src="/landing/hero-wide.jpg"
+                alt="A mother holding her newborn, wrapped in a lilac cloth, beside a window"
+              />
+            </figure>
+          </section>
 
-            <article className="hero-card" aria-label="A conversation already happening">
+          <section className="village-now" aria-label="A conversation already happening">
+            <article>
               <header>
-                <span>Expecting Mothers</span>
-                <span className="live-dot">Open now</span>
-              </header>
-              <div className="hero-post">
                 <span className="avatar">W</span>
                 <div>
                   <strong>Wanjiku</strong>
-                  <small>A question · pregnancy</small>
-                  <h2>What helped you feel ready for your first visit?</h2>
-                  <p>I am making a little list. What did you find useful to ask?</p>
+                  <small>Expecting Mothers · open now</small>
                 </div>
-              </div>
-              <div className="hero-reply">
+              </header>
+              <p>What helped you feel ready for your first visit?</p>
+            </article>
+            <article>
+              <header>
                 <span className="avatar avatar-sage">A</span>
-                <p><strong>Akinyi</strong> Writing the questions down beforehand helped me remember what mattered.</p>
-              </div>
-              <footer>
-                <span>Mama Share</span>
-                <strong>A knitted blanket is waiting in Eastleigh</strong>
-              </footer>
+                <div>
+                  <strong>Akinyi</strong>
+                  <small>Wrote back</small>
+                </div>
+              </header>
+              <p>Writing the questions down beforehand helped me remember what mattered.</p>
+            </article>
+            <article>
+              <header>
+                <span className="avatar">M</span>
+                <div>
+                  <strong>Mama Share</strong>
+                  <small>Eastleigh</small>
+                </div>
+              </header>
+              <p>A knitted blanket is waiting in Eastleigh.</p>
             </article>
           </section>
 
@@ -149,9 +173,12 @@ export default function AuthPage({ onSignedIn }) {
             </div>
             <div className="story-grid">
               {stories.map((story) => (
-                <article key={story.title}>
-                  <h3>{story.title}</h3>
-                  <p>{story.text}</p>
+                <article className="story-card" key={story.title}>
+                  <img src={story.image} alt={story.alt} />
+                  <div>
+                    <h3>{story.title}</h3>
+                    <p>{story.text}</p>
+                  </div>
                 </article>
               ))}
             </div>
@@ -189,12 +216,22 @@ export default function AuthPage({ onSignedIn }) {
       ) : (
         <section className="auth-wrap">
           <form className="auth-card" onSubmit={handleSubmit}>
-            <p className="kicker">{isRegistering ? "A minute, then you are in" : "Welcome back"}</p>
+            <p className="kicker">{isRegistering ? "A new place in the village" : "You already have a place"}</p>
             <h1>{isRegistering ? "Tell the village your name." : "Come back in."}</h1>
+            <p className="auth-hint">
+              {isRegistering
+                ? "Join is for a new mother. Choose Village or Mama Plus here, before you come in."
+                : "Sign in is for a mother who already joined. Her plan stays as she chose it."}
+            </p>
             <div className="auth-switch" role="group" aria-label="Sign in or join">
               <button type="button" className={!isRegistering ? "is-on" : ""} onClick={() => switchMode("login")}>Sign in</button>
               <button type="button" className={isRegistering ? "is-on" : ""} onClick={() => switchMode("register")}>Join</button>
             </div>
+            {!isRegistering && (
+              <button className="text-link auth-switch-link" type="button" onClick={() => switchMode("register")}>
+                New here? Join and choose Village or Mama Plus
+              </button>
+            )}
             {isRegistering && (
               <>
                 <label>
@@ -213,6 +250,36 @@ export default function AuthPage({ onSignedIn }) {
                     <input name="stage_note" maxLength={80} placeholder="Due in June" />
                   </label>
                 </div>
+                <fieldset className="plan-choice">
+                  <legend>How you want to be here</legend>
+                  <label className={planChoice === "free" ? "is-on" : ""}>
+                    <input
+                      type="radio"
+                      name="plan"
+                      value="free"
+                      checked={planChoice === "free"}
+                      onChange={() => setPlanChoice("free")}
+                    />
+                    <span>
+                      <strong>Village</strong>
+                      <small>Free. Two circles, the conversation, and one open Mama Share request.</small>
+                    </span>
+                  </label>
+                  <label className={planChoice === "plus" ? "is-on" : ""}>
+                    <input
+                      type="radio"
+                      name="plan"
+                      value="plus"
+                      checked={planChoice === "plus"}
+                      onChange={() => setPlanChoice("plus")}
+                    />
+                    <span>
+                      <strong>Mama Plus · KES 499 a month</strong>
+                      <small>Every circle, the journal, first look, and questions for a clinician.</small>
+                    </span>
+                  </label>
+                </fieldset>
+                <p className="auth-hint">This demo records the choice. It does not charge a card or send an M-Pesa prompt.</p>
               </>
             )}
             <label>
@@ -242,7 +309,7 @@ export default function AuthPage({ onSignedIn }) {
               </label>
             )}
             <button className="button button-dark auth-submit" type="submit" disabled={busy}>
-              {busy ? "One moment…" : isRegistering ? "Create my place" : "Sign in"}
+              {busy ? "One moment…" : isRegistering ? (planChoice === "plus" ? "Come in on Mama Plus" : "Come in on Village") : "Sign in"}
             </button>
             {notice && <p className="form-notice" role="status">{notice}</p>}
             <div className="demo-row">

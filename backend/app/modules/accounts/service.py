@@ -117,7 +117,8 @@ def _apply_pending_gifts(db, user_id: int, email: str):
         )
 
 
-def register(name: str, email: str, password: str, stage: str, stage_note: str) -> dict:
+def register(name: str, email: str, password: str, stage: str, stage_note: str, plan: str = "free") -> dict:
+    chosen = plan if plan in ("free", "plus") else "free"
     with database.connection() as db:
         if db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
             raise HTTPException(status_code=409, detail="An account with this email is already in the village.")
@@ -129,6 +130,9 @@ def register(name: str, email: str, password: str, stage: str, stage_note: str) 
         )
         user_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
         _apply_pending_gifts(db, user_id, email)
+        if chosen == "plus":
+            _extend_plan(db, user_id, MONTH_DAYS)
+            _record_payment(db, user_id, "month", PRICES["month"], "Mama Plus for a month")
         token = _start_session(db, user_id)
         user = dict(db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
     return {"token": token, "user": public_user(user)}
@@ -399,15 +403,40 @@ def assert_private_circle(user_id: int | None):
         )
 
 
-def add_notice(db, user_id, kind, title, body, target_page, target_tab, source_key):
+def add_notice(db, user_id, kind, title, body, target_page, target_tab, source_key, target_id=""):
     if not user_id or not source_key:
         return
     db.execute(
         """INSERT OR IGNORE INTO notices
-        (user_id, kind, title, body, target_page, target_tab, source_key, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (user_id, kind, title, body, target_page, target_tab, source_key, database.now_iso())
+        (user_id, kind, title, body, target_page, target_tab, target_id, source_key, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (user_id, kind, title, body, target_page, target_tab, target_id or "", source_key, database.now_iso())
     )
+
+
+def _audience(db, circle_id=None):
+    if not circle_id:
+        return db.execute("SELECT id, name FROM users").fetchall()
+    circle = db.execute("SELECT visibility FROM circles WHERE id = ?", (circle_id,)).fetchone()
+    if not circle:
+        return []
+    if circle["visibility"] != "private":
+        return db.execute("SELECT id, name FROM users").fetchall()
+    return db.execute(
+        """SELECT DISTINCT u.id, u.name FROM users u
+        JOIN circle_members m ON m.circle_id = ?
+        WHERE m.user_id = u.id OR m.display_name = u.name COLLATE NOCASE""",
+        (circle_id,)
+    ).fetchall()
+
+
+def notify_audience(db, actor_id, actor_name, kind, title, body, target_page, target_tab, source_key, target_id="", circle_id=None):
+    for person in _audience(db, circle_id):
+        if actor_id and person["id"] == actor_id:
+            continue
+        if actor_name and person["name"].casefold() == actor_name.casefold():
+            continue
+        add_notice(db, person["id"], kind, title, body, target_page, target_tab, source_key, target_id)
 
 
 def _user_id_for_name(db, name: str):
@@ -450,6 +479,132 @@ def notice_clinician_reply(db, asker_id, replier_id, replier_name, clinician_nam
     )
 
 
+def notice_item_offered(db, owner_name, title, resource_id):
+    notify_audience(
+        db,
+        _user_id_for_name(db, owner_name),
+        owner_name,
+        "item_offered",
+        f"{owner_name} offered an item",
+        f'"{title}" is on Mama Share.',
+        "share",
+        "browse",
+        f"item_offered:{resource_id}"
+    )
+
+
+def notice_request_received(db, owner_name, requester_id, requester_name, title, request_id):
+    owner_id = _user_id_for_name(db, owner_name)
+    if not owner_id or owner_id == requester_id:
+        return
+    if requester_name and owner_name.casefold() == requester_name.casefold():
+        return
+    add_notice(
+        db,
+        owner_id,
+        "request_received",
+        f"{requester_name} asked for an item",
+        f'"{title}" is waiting for you to accept or decline.',
+        "share",
+        "requests",
+        f"request_received:{request_id}"
+    )
+
+
+def notice_request_declined(db, requester_id, requester_name, actor_id, owner_name, title, request_id):
+    if not requester_id and requester_name:
+        requester_id = _user_id_for_name(db, requester_name)
+    if not requester_id or requester_id == actor_id:
+        return
+    add_notice(
+        db,
+        requester_id,
+        "request_declined",
+        f"{owner_name} cannot pass that on",
+        f'"{title}" will not come to you.',
+        "share",
+        "requests",
+        f"request_declined:{request_id}"
+    )
+
+
+def notice_request_withdrawn(db, owner_name, requester_id, requester_name, title, request_id):
+    owner_id = _user_id_for_name(db, owner_name)
+    if not owner_id or owner_id == requester_id:
+        return
+    add_notice(
+        db,
+        owner_id,
+        "request_withdrawn",
+        f"{requester_name} withdrew a request",
+        f'The ask for "{title}" is closed.',
+        "share",
+        "requests",
+        f"request_withdrawn:{request_id}"
+    )
+
+
+def notice_gathering(db, circle_id, host_name, title, event_id):
+    circle = db.execute("SELECT name FROM circles WHERE id = ?", (circle_id,)).fetchone()
+    circle_name = circle["name"] if circle else "a circle"
+    notify_audience(
+        db,
+        _user_id_for_name(db, host_name),
+        host_name,
+        "gathering",
+        f"{host_name} set a gathering",
+        f'"{title}" is in {circle_name}.',
+        "circles",
+        "events",
+        f"gathering:{event_id}",
+        circle_id,
+        circle_id
+    )
+
+
+def notice_circle_opened(db, creator_id, creator_name, circle_id, name, visibility):
+    if visibility != "public":
+        return
+    notify_audience(
+        db,
+        creator_id,
+        creator_name,
+        "circle_opened",
+        f"{creator_name} opened a circle",
+        f'"{name}" is open to the village.',
+        "circles",
+        "communities",
+        f"circle_opened:{circle_id}",
+        circle_id
+    )
+
+
+def notice_rsvp(db, event_id, display_name):
+    event = db.execute(
+        "SELECT title, host_name, circle_id FROM community_events WHERE id = ?",
+        (event_id,)
+    ).fetchone()
+    if not event:
+        return
+    host_id = _user_id_for_name(db, event["host_name"])
+    guest_id = _user_id_for_name(db, display_name)
+    if not host_id or host_id == guest_id:
+        return
+    if event["host_name"].casefold() == display_name.casefold():
+        return
+    add_notice(
+        db,
+        host_id,
+        "rsvp",
+        f"{display_name} is coming",
+        f'They will be at "{event["title"]}".',
+        "circles",
+        "events",
+        f"rsvp:{event_id}:{display_name.casefold()}",
+        event["circle_id"]
+    )
+
+
 def notice_request_accepted(db, requester_id, actor_id, owner_name, title, request_id, requester_name=""):
     if not requester_id and requester_name:
         requester_id = _user_id_for_name(db, requester_name)
@@ -470,7 +625,7 @@ def notice_request_accepted(db, requester_id, actor_id, owner_name, title, reque
 def list_notices(user) -> list:
     with database.connection() as db:
         rows = db.execute(
-            """SELECT id, kind, title, body, target_page, target_tab, read_at, created_at
+            """SELECT id, kind, title, body, target_page, target_tab, target_id, read_at, created_at
             FROM notices WHERE user_id = ?
             ORDER BY CASE WHEN read_at IS NULL THEN 0 ELSE 1 END, created_at DESC, id DESC
             LIMIT 20""",
@@ -493,7 +648,7 @@ def mark_notice_read(user, notice_id: int) -> dict:
                 (database.now_iso(), notice_id)
             )
         updated = db.execute(
-            """SELECT id, kind, title, body, target_page, target_tab, read_at, created_at
+            """SELECT id, kind, title, body, target_page, target_tab, target_id, read_at, created_at
             FROM notices WHERE id = ?""",
             (notice_id,)
         ).fetchone()
