@@ -1,34 +1,54 @@
 # Malezi Kijiji
 
-**No mother should navigate motherhood alone.**
+Malezi Kijiji is a community-support prototype for expectant and new parents, with a React frontend and a separate Python API.
 
-Repository scaffold for the community-focused maternal support application. The initial feature scope is:
+## Features
 
-- **Kijiji Circles:** peer communities, posts, and replies.
-- **Mama Share:** donation listings, item requests, and exchange tracking.
+- **Kijiji Circles:** browse and join communities, create posts or questions, comment, report content, and review a basic moderation queue.
+- **Circle events:** browse, schedule, and RSVP to community meetups in a separate view.
+- **Mama Share:** browse and post donation listings, request resources, and manage requests.
+- **Sign-in and registration previews:** the screens are UI-only and are not connected to authentication.
 
-The application is planned as a React frontend and a separate Python REST API. This commit contains folder structure and setup notes only; application implementation has not been added.
+## Run locally
 
-## Repository layout
+Requirements: Node.js 18+ and Python 3.10+.
 
-```text
-frontend/                       React application
-  src/
-    modules/
-      circles/                  Kijiji Circles feature
-      resource-exchange/        Mama Share feature
-backend/                        Python API
-  app/
-    modules/
-      circles/                  Circle and discussion API
-      resource_exchange/        Donations and requests API
-  tests/
+Start the API in one terminal:
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload
 ```
 
-## Development
+Start the frontend in a second terminal:
 
-Frontend and backend setup instructions will be added with their respective application foundations. No application services are available in this scaffold yet.
+```powershell
+cd frontend
+npm install
+npm run dev
+```
 
-## Product and safety notes
+Open the Vite URL shown in the terminal (normally <http://127.0.0.1:5173>). The API documentation is available at <http://127.0.0.1:8000/docs>.
 
-The platform is intended to complement, not replace, qualified health care. Community posts and resource exchanges should be designed with privacy, respectful participation, and safe handovers in mind. Do not share sensitive personal or health information in an unreviewed deployment.
+The API stores local prototype data in SQLite. It creates and seeds the database on first run.
+
+## Tests
+
+Run the backend tests from `backend/`:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Build the frontend from `frontend/`:
+
+```powershell
+npm run build
+```
+
+## Safety and deployment
+
+This is a local prototype, not a medical service. Authentication is not connected, and moderation actions are not role-protected. Do not use it to store real personal or health information or expose it publicly without implementing and reviewing authentication, authorization, privacy, and security controls.
