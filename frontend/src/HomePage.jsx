@@ -18,7 +18,7 @@ const guides = [
     id: "pass",
     title: "Passing something on kindly",
     free: false,
-    body: "Wash it. Say the size and what is worn. Meet in a public place and in daylight. Mama Share is a gift between mothers, so do not ask for payment. If you are not sure about a stain or a smell, keep it."
+    body: "Wash it. Say the size and what is worn. You can give it, or name a throwaway price. Meet in a public place, or use Bolt Send in the pilot. The person receiving the item pays the ride. If you are not sure about a stain or a smell, keep it."
   },
   {
     id: "night",
@@ -187,6 +187,15 @@ export default function HomePage({ user, onOpen, onUpgrade, notices = [], onOpen
           <p>{plus ? "Your prep notes are open, and you can write to them." : "You can read their public answers. The prep note and a direct question are Mama Plus."}</p>
         </div>
         <button className="button button-outline" type="button" onClick={() => onOpen("well", "experts")}>See clinicians</button>
+      </article>
+
+      <article className="today-card today-feel">
+        <div>
+          <p className="kicker">Resources</p>
+          <h2>{user.child_status === "expecting" ? "Prepare before the baby arrives." : "Newborn care, vaccines, and feeding."}</h2>
+          <p>For mothers and fathers, including the weeks before the birth. Sources and review dates are on each note.</p>
+        </div>
+        <button className="button button-outline" type="button" onClick={() => onOpen("resources")}>Open resources</button>
       </article>
 
       <article className="today-card today-feel">

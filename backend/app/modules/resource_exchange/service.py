@@ -82,13 +82,28 @@ def list_resources(category: str | None = None, access: str = "open", viewer_nam
     return items
 
 
-def create_resource(owner_name: str, title: str, category: str, condition: str, description: str, location: str):
+def create_resource(
+    owner_name: str,
+    title: str,
+    category: str,
+    condition: str,
+    description: str,
+    location: str,
+    offer_type: str = "donate",
+    price_kes: int = 0
+):
+    if offer_type not in {"donate", "sell"}:
+        raise HTTPException(status_code=400, detail="Choose donate or sell.")
+    if offer_type == "donate":
+        price_kes = 0
+    elif not isinstance(price_kes, int) or price_kes < 1 or price_kes > 5000:
+        raise HTTPException(status_code=400, detail="Name a throwaway price, from KES 1 to 5,000.")
     with database.connection() as db:
         db.execute(
             """INSERT INTO resources
-            (owner_name, title, category, condition, description, location, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (owner_name, title, category, condition, description, location, database.now_iso())
+            (owner_name, title, category, condition, description, location, offer_type, price_kes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (owner_name, title, category, condition, description, location, offer_type, price_kes, database.now_iso())
         )
         resource_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
         accounts.notice_item_offered(db, owner_name, title, resource_id)
@@ -130,7 +145,7 @@ def list_requests(display_name: str):
         expire_stale_requests(db)
         rows = db.execute(
             """
-            SELECT rr.*, r.title AS resource_title, r.owner_name,
+            SELECT rr.*, r.title AS resource_title, r.owner_name, r.offer_type, r.price_kes,
                 CASE WHEN rr.requester_name = ? COLLATE NOCASE THEN 'requester' ELSE 'owner' END AS viewer_role
             FROM resource_requests rr
             JOIN resources r ON r.id = rr.resource_id
@@ -142,7 +157,13 @@ def list_requests(display_name: str):
     return [dict(row) for row in rows]
 
 
-def update_request_status(request_id: int, actor_name: str, status: str, handover_note: str = ""):
+def update_request_status(
+    request_id: int,
+    actor_name: str,
+    status: str,
+    handover_note: str = "",
+    delivery: str = "meet"
+):
     with database.connection() as db:
         expire_stale_requests(db)
         request = db.execute(
@@ -180,7 +201,21 @@ def update_request_status(request_id: int, actor_name: str, status: str, handove
             raise HTTPException(status_code=409, detail="This request cannot be updated by this member in its current state.")
 
         note = handover_note.strip()
-        if note:
+        method = delivery if delivery in {"meet", "bolt_send"} else "meet"
+        if status == "collecting":
+            if len(note) < 4:
+                if method == "bolt_send":
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Name a public pickup point and the day. The recipient pays Bolt Send."
+                    )
+                raise HTTPException(status_code=400, detail="Say where and when you will meet, in a public place.")
+            db.execute(
+                """UPDATE resource_requests
+                SET status = ?, handover_note = ?, delivery_method = ? WHERE id = ?""",
+                (status, note, method, request_id)
+            )
+        elif note:
             db.execute(
                 "UPDATE resource_requests SET status = ?, handover_note = ? WHERE id = ?",
                 (status, note, request_id)
@@ -252,7 +287,7 @@ def update_request_status(request_id: int, actor_name: str, status: str, handove
         else:
             db.execute("UPDATE resources SET status = ? WHERE id = ?", (resource_status, request["resource_id"]))
         updated = db.execute(
-            """SELECT rr.*, r.title AS resource_title, r.owner_name
+            """SELECT rr.*, r.title AS resource_title, r.owner_name, r.offer_type, r.price_kes
             FROM resource_requests rr JOIN resources r ON r.id = rr.resource_id
             WHERE rr.id = ?""",
             (request_id,)

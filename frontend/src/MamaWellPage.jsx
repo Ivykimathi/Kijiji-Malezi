@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import ChildGuidance from "./ChildGuidance.jsx";
 import "./mamawell.css";
 
 const moods = ["Calm", "Tired", "Heavy", "Hopeful", "Unsteady"];
@@ -58,7 +59,7 @@ function replyStatus(session) {
   return session.verified ? "Confirmed host" : "Host · not confirmed yet";
 }
 
-export default function MamaWellPage({ user, section = "feel", onUpgrade }) {
+export default function MamaWellPage({ user, section = "feel", onUpgrade = () => {}, onUser = () => {}, onOpenResources = () => {} }) {
   const room = rooms.includes(section) ? section : "feel";
   const [mood, setMood] = useState("Calm");
   const [note, setNote] = useState("");
@@ -371,6 +372,9 @@ export default function MamaWellPage({ user, section = "feel", onUpgrade }) {
                 </li>
               ))}
             </ul>
+          )}
+          {!user.is_moderator && (
+            <ChildGuidance user={user} onUser={onUser} onOpenResources={onOpenResources} />
           )}
         </div>
       )}

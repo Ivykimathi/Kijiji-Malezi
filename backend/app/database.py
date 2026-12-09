@@ -101,6 +101,8 @@ def init_db():
                 description TEXT NOT NULL,
                 location TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'available',
+                offer_type TEXT NOT NULL DEFAULT 'donate',
+                price_kes INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS resource_requests (
@@ -111,6 +113,7 @@ def init_db():
                 note TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'pending',
                 handover_note TEXT NOT NULL DEFAULT '',
+                delivery_method TEXT NOT NULL DEFAULT 'meet',
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS wellbeing_checkins (
@@ -217,6 +220,10 @@ def init_db():
                 password_hash TEXT NOT NULL,
                 stage TEXT NOT NULL DEFAULT 'Pregnancy',
                 stage_note TEXT NOT NULL DEFAULT '',
+                parent_role TEXT NOT NULL DEFAULT '',
+                child_status TEXT NOT NULL DEFAULT '',
+                due_on TEXT NOT NULL DEFAULT '',
+                child_born_on TEXT NOT NULL DEFAULT '',
                 plan TEXT NOT NULL DEFAULT 'free',
                 plan_until TEXT,
                 is_moderator INTEGER NOT NULL DEFAULT 0,
@@ -301,6 +308,24 @@ def init_db():
             db.execute("ALTER TABLE resource_requests ADD COLUMN handover_note TEXT NOT NULL DEFAULT ''")
         if "user_id" not in request_columns:
             db.execute("ALTER TABLE resource_requests ADD COLUMN user_id INTEGER")
+        if "delivery_method" not in request_columns:
+            db.execute(
+                "ALTER TABLE resource_requests ADD COLUMN delivery_method TEXT NOT NULL DEFAULT 'meet'"
+            )
+        resource_columns = {row["name"] for row in db.execute("PRAGMA table_info(resources)")}
+        if "offer_type" not in resource_columns:
+            db.execute("ALTER TABLE resources ADD COLUMN offer_type TEXT NOT NULL DEFAULT 'donate'")
+        if "price_kes" not in resource_columns:
+            db.execute("ALTER TABLE resources ADD COLUMN price_kes INTEGER NOT NULL DEFAULT 0")
+        user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        if "parent_role" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN parent_role TEXT NOT NULL DEFAULT ''")
+        if "child_status" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN child_status TEXT NOT NULL DEFAULT ''")
+        if "due_on" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN due_on TEXT NOT NULL DEFAULT ''")
+        if "child_born_on" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN child_born_on TEXT NOT NULL DEFAULT ''")
         duplicates = db.execute(
             """SELECT user_id, recorded_on, MAX(id) AS keep_id
             FROM wellbeing_checkins
@@ -326,7 +351,34 @@ def init_db():
         _seed_clinicians(db)
         from .modules.accounts.service import backfill_notices, ensure_demo_accounts
         ensure_demo_accounts(db)
+        _backfill_parent_fields(db)
         backfill_notices(db)
+
+
+def _backfill_parent_fields(db):
+    db.execute(
+        """UPDATE users SET parent_role = 'mom'
+        WHERE parent_role = '' AND is_moderator = 0"""
+    )
+    db.execute(
+        """UPDATE users SET parent_role = 'staff'
+        WHERE is_moderator = 1 AND parent_role IN ('', 'mom')"""
+    )
+    db.execute(
+        """UPDATE users SET child_status = 'expecting'
+        WHERE child_status = '' AND stage = 'Pregnancy' AND is_moderator = 0"""
+    )
+    db.execute(
+        """UPDATE users SET child_status = 'born'
+        WHERE child_status = '' AND stage IN ('Newborn', 'First year', 'Toddler')"""
+    )
+    born = (datetime.now(timezone.utc).date() - timedelta(days=42)).isoformat()
+    db.execute(
+        """UPDATE users
+        SET child_status = 'born', child_born_on = ?, parent_role = 'mom', stage = 'Newborn'
+        WHERE email = 'njeri@malezi.test' AND child_born_on = ''""",
+        (born,)
+    )
 
 
 def _seed_circles(db):

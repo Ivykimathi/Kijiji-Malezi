@@ -25,7 +25,16 @@ def _bearer(authorization: str | None) -> str:
 @router.post("/auth/register", status_code=201)
 def register(payload: RegisterInput):
     return service.register(
-        payload.name, payload.email, payload.password, payload.stage, payload.stage_note, payload.plan
+        payload.name,
+        payload.email,
+        payload.password,
+        payload.stage,
+        payload.stage_note,
+        payload.plan,
+        payload.parent_role,
+        payload.child_status,
+        payload.due_on,
+        payload.child_born_on
     )
 
 
@@ -48,7 +57,16 @@ def me(user=Depends(require_user)):
 
 @router.patch("/me")
 def update_me(payload: ProfileInput, user=Depends(require_user)):
-    return service.update_profile(user, payload.name, payload.stage, payload.stage_note)
+    return service.update_profile(
+        user,
+        payload.name,
+        payload.stage,
+        payload.stage_note,
+        payload.parent_role,
+        payload.child_status,
+        payload.due_on,
+        payload.child_born_on
+    )
 
 
 @router.get("/home")

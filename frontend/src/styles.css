@@ -771,3 +771,62 @@ p { line-height: 1.6; }
   .landing-links { display: none; }
   .care-strip { padding: 22px 20px; }
 }
+
+.guidance-list { display: grid; gap: 12px; margin-top: 12px; }
+.guidance-item {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.guidance-item h2, .guidance-card h3 { margin: 0; }
+.guidance-item p, .guidance-card p { margin: 0; }
+.guidance-item-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.source-line { color: var(--soft); font-size: 13px; }
+.status-pill {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #efe6ff;
+  color: #4c3d78;
+  font-size: 12px;
+  font-weight: 800;
+}
+.status-pill.is-date_passed, .status-pill.is-window_passed { background: #f8e4ea; color: #6d2a3a; }
+.status-pill.is-due_now, .status-pill.is-open { background: #e5f3ea; color: #1d5a38; }
+.resources-page { display: grid; gap: 8px; }
+.resource-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 4px 0 8px;
+}
+.resource-filters label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.resource-filters select {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 12px 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.neonate-block, .neonate-section { display: grid; gap: 10px; }
+.neonate-section h2 { margin: 8px 0 0; font-size: 22px; }
+@media (max-width: 700px) {
+  .resource-filters { grid-template-columns: 1fr; }
+}
+.guidance-card form { display: grid; gap: 12px; }
+.bolt-note {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #f7f2ff;
+  color: var(--ink);
+}

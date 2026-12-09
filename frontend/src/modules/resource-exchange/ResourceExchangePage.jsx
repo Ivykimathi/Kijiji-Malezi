@@ -25,7 +25,9 @@ const emptyListing = {
   category: "Baby clothes",
   condition: "Gently used",
   description: "",
-  location: ""
+  location: "",
+  offer_type: "donate",
+  price_kes: ""
 };
 
 function requestLabel(status) {
@@ -53,6 +55,7 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
   const [requestNote, setRequestNote] = useState("");
   const [arrangeId, setArrangeId] = useState(null);
   const [handoverNote, setHandoverNote] = useState("");
+  const [delivery, setDelivery] = useState("meet");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -90,9 +93,21 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
       setError("Add your name in your profile before offering an item.");
       return;
     }
+    if (listing.offer_type === "sell") {
+      const price = Number(listing.price_kes);
+      if (!Number.isInteger(price) || price < 1 || price > 5000) {
+        setError("Name a throwaway price, from KES 1 to 5,000.");
+        return;
+      }
+    }
     try {
       setError("");
-      await api.createResource({ ...listing, owner_name: displayName });
+      await api.createResource({
+        ...listing,
+        owner_name: displayName,
+        offer_type: listing.offer_type,
+        price_kes: listing.offer_type === "sell" ? Number(listing.price_kes) : 0
+      });
       setListing(emptyListing);
       await loadResources();
       onSectionChange("browse");
@@ -142,10 +157,10 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
     }
   }
 
-  async function updateStatus(requestId, status, note = "") {
+  async function updateStatus(requestId, status, note = "", nextDelivery = "meet") {
     try {
       setError("");
-      await api.updateRequestStatus(requestId, displayName, status, note);
+      await api.updateRequestStatus(requestId, displayName, status, note, nextDelivery);
       setArrangeId(null);
       setHandoverNote("");
       await Promise.all([loadResources(), loadRequests()]);
@@ -153,7 +168,9 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
         accepted: "You accepted the request. Next, agree a public place and time.",
         rejected: "You declined. The item can be requested again.",
         cancelled: "That request is closed.",
-        collecting: "The meeting is written down. The mother who asked confirms once she has the item.",
+        collecting: nextDelivery === "bolt_send"
+          ? "Bolt Send is noted. The recipient pays the ride. Confirm once the item arrives."
+          : "The meeting is written down. The parent who asked confirms once they have the item.",
         completed: "Handover confirmed. This item has found a home."
       };
       setSuccess(messages[status] || "Updated.");
@@ -169,10 +186,10 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
   }, [success]);
 
   const intro = section === "requests"
-    ? ["Your handovers.", "A request is not a handover. The donor accepts, you arrange collection, then you confirm."]
+    ? ["Your handovers.", "The person who listed the item accepts. Then you meet in public, or send it with Bolt Send. The recipient pays the ride."]
     : section === "offer"
-      ? ["Pass it on.", "List something in good condition. Nothing here is for sale, and the first meeting stays in a public place."]
-      : ["Something useful.", "Baby things move through this village. Offer what you are done with, or ask for what you need. Nothing here is for sale."];
+      ? ["Pass it on.", "Give it, or name a throwaway price if you want it gone. The first handover stays in a public place."]
+      : ["Something useful.", "Give an item, or sell it at a throwaway price. Nothing here is a shop."];
 
   return (
     <section className="share-page">
@@ -203,10 +220,51 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
       {section === "offer" && (
         <section className="listing-form-panel" id="listing-form" aria-labelledby="listing-form-title">
           <div className="form-panel-heading">
-            <div><p className="kicker">Pass it on</p><h2 id="listing-form-title">Offer an item to another mother</h2></div>
+            <div><p className="kicker">Pass it on</p><h2 id="listing-form-title">Offer an item to another parent</h2></div>
             <button className="icon-close" type="button" onClick={() => onSectionChange("browse")} aria-label="Close form">×</button>
           </div>
           <form className="listing-form" onSubmit={submitListing}>
+            <fieldset className="plan-choice">
+              <legend>How it should go</legend>
+              <label className={listing.offer_type === "donate" ? "is-on" : ""}>
+                <input
+                  type="radio"
+                  name="offer_type"
+                  checked={listing.offer_type === "donate"}
+                  onChange={() => setListing({ ...listing, offer_type: "donate", price_kes: "" })}
+                />
+                <span>
+                  <strong>Donate</strong>
+                  <small>A gift. No price.</small>
+                </span>
+              </label>
+              <label className={listing.offer_type === "sell" ? "is-on" : ""}>
+                <input
+                  type="radio"
+                  name="offer_type"
+                  checked={listing.offer_type === "sell"}
+                  onChange={() => setListing({ ...listing, offer_type: "sell" })}
+                />
+                <span>
+                  <strong>Sell</strong>
+                  <small>A throwaway price, up to KES 5,000. Not a shop.</small>
+                </span>
+              </label>
+            </fieldset>
+            {listing.offer_type === "sell" && (
+              <label>
+                Throwaway price (KES)
+                <input
+                  type="number"
+                  min="1"
+                  max="5000"
+                  step="1"
+                  value={listing.price_kes}
+                  onChange={(event) => setListing({ ...listing, price_kes: event.target.value })}
+                  required
+                />
+              </label>
+            )}
             <label>
               Item name
               <input
@@ -253,7 +311,7 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
               />
             </label>
             <div className="form-panel-foot">
-              <span>No payment. Meet in a public place and bring only what you are happy to hand over.</span>
+              <span>Meet in a public place, or use Bolt Send in the pilot. The recipient pays the ride. Malezi does not take the money.</span>
               <button className="button button-dark" type="submit">List this item <span aria-hidden="true">→</span></button>
             </div>
           </form>
@@ -305,7 +363,9 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
                       </div>
                     ) : (
                     <>
-                    <span className="resource-category-label">{item.category}</span>
+                    <span className="resource-category-label">
+                      {item.category} · {item.offer_type === "sell" ? `KES ${item.price_kes}` : "Gift"}
+                    </span>
                     <h3>{item.title}</h3>
                     <div className="resource-chips">
                       <button className={`save-chip ${item.saved ? "is-saved" : ""}`} type="button" onClick={() => toggleSave(item)} aria-label={saveLabel(item)}>
@@ -334,7 +394,7 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
                         </form>
                       ) : (
                         <button className="request-button" onClick={() => setRequestingId(item.id)}>
-                          I would like this <span aria-hidden="true">→</span>
+                          {item.offer_type === "sell" ? "Ask to buy" : "I would like this"} <span aria-hidden="true">→</span>
                         </button>
                       )
                     ) : (
@@ -358,7 +418,7 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
             <ol>
               <li><span>01</span><div><strong>Find or offer</strong><p>Browse useful essentials or list something in good condition.</p></div></li>
               <li><span>02</span><div><strong>Make a request</strong><p>Send a note to the mother offering the item.</p></div></li>
-              <li><span>03</span><div><strong>Arrange together</strong><p>Agree on a safe, convenient handover directly.</p></div></li>
+              <li><span>03</span><div><strong>Arrange together</strong><p>Meet in a public place, or send it with Bolt Send. The recipient pays that ride.</p></div></li>
             </ol>
             <div className="share-values-foot">Kindness travels both ways.</div>
           </div>
@@ -382,7 +442,14 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
               <div className="my-request-list">
                 {myRequests.map((request) => (
                   <article className="my-request" key={request.id}>
-                    <div><strong>{request.resource_title}</strong><span>Shared by {request.owner_name}</span></div>
+                    <div>
+                      <strong>{request.resource_title}</strong>
+                      <span>
+                        {request.offer_type === "sell" ? `KES ${request.price_kes}` : "Gift"}
+                        {" · "}
+                        {request.owner_name}
+                      </span>
+                    </div>
                     <span className={`request-status status-${request.status}`}>{requestLabel(request.status)}</span>
                     {request.handover_note ? <p className="requests-empty">{request.handover_note}</p> : null}
                     <div className="request-actions">
@@ -396,26 +463,41 @@ export default function ResourceExchangePage({ displayName, section = "browse", 
                         <button className="text-button" type="button" onClick={() => updateStatus(request.id, "cancelled")}>Cancel request</button>
                       )}
                       {request.status === "accepted" && arrangeId !== request.id && (
-                        <button className="complete-button" type="button" onClick={() => { setArrangeId(request.id); setHandoverNote(""); }}>Arrange handover</button>
+                        <button className="complete-button" type="button" onClick={() => { setArrangeId(request.id); setHandoverNote(""); setDelivery("meet"); }}>Arrange handover</button>
                       )}
                       {arrangeId === request.id && (
                         <form className="request-actions" onSubmit={(event) => {
                           event.preventDefault();
                           if (handoverNote.trim().length < 4) {
-                            setError("Say where and when you will meet.");
+                            setError(delivery === "bolt_send"
+                              ? "Name a public pickup point and the day. The recipient pays Bolt Send."
+                              : "Say where and when you will meet.");
                             return;
                           }
-                          updateStatus(request.id, "collecting", handoverNote.trim());
+                          updateStatus(request.id, "collecting", handoverNote.trim(), delivery);
                         }}>
+                          <div className="category-filters" role="group" aria-label="How the item travels">
+                            <button type="button" className={delivery === "meet" ? "filter-chip selected" : "filter-chip"} onClick={() => setDelivery("meet")}>Meet in public</button>
+                            <button type="button" className={delivery === "bolt_send" ? "filter-chip selected" : "filter-chip"} onClick={() => setDelivery("bolt_send")}>Bolt Send</button>
+                          </div>
+                          {delivery === "bolt_send" && (
+                            <p className="bolt-note">
+                              Pilot rides with Bolt Send, at a discount for the village. The recipient pays the fare.
+                              Malezi Kijiji does not book the trip or take the money. Still name a public pickup point.
+                            </p>
+                          )}
                           <input
                             value={handoverNote}
                             onChange={(event) => setHandoverNote(event.target.value)}
-                            placeholder="Saturday, noon, at the mall entrance"
+                            placeholder={delivery === "bolt_send" ? "Public pickup point, and the day" : "Saturday, noon, at the mall entrance"}
                             maxLength={200}
-                            aria-label="Where and when to meet"
+                            aria-label={delivery === "bolt_send" ? "Public pickup point and day" : "Where and when to meet"}
                           />
                           <button className="complete-button" type="submit">Save the plan</button>
                         </form>
+                      )}
+                      {request.delivery_method === "bolt_send" && request.status !== "accepted" && (
+                        <p className="bolt-note">Bolt Send. The recipient pays the ride.</p>
                       )}
                       {request.viewer_role === "requester" && request.status === "collecting" && (
                         <button className="complete-button" type="button" onClick={() => updateStatus(request.id, "completed")}>Confirm handover</button>

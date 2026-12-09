@@ -2,8 +2,6 @@ import { useState } from "react";
 import { api } from "./api.js";
 import Mark from "./Mark.jsx";
 
-const stages = ["Pregnancy", "Newborn", "First year", "Toddler", "Caregiver"];
-
 const stories = [
   {
     title: "A circle for your season",
@@ -13,7 +11,7 @@ const stories = [
   },
   {
     title: "Pass on what still has life",
-    text: "Wraps, bottles, a blanket that is finished with your house. Mama Share is a handover between mothers. Nothing on it is for sale.",
+    text: "Wraps, bottles, a blanket that is finished with your house. Give it, or let it go at a throwaway price.",
     image: "/landing/baby-clothes.jpg",
     alt: "A folded lilac wrap, a knitted blanket, and a pair of baby booties"
   },
@@ -31,6 +29,10 @@ export default function AuthPage({ onSignedIn }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [planChoice, setPlanChoice] = useState("free");
+  const [parentRole, setParentRole] = useState("mom");
+  const [childStatus, setChildStatus] = useState("expecting");
+  const [dueOn, setDueOn] = useState("");
+  const [bornOn, setBornOn] = useState("");
   const isRegistering = mode === "register";
 
   function switchMode(nextMode) {
@@ -63,15 +65,18 @@ export default function AuthPage({ onSignedIn }) {
           name: String(form.get("name") || ""),
           email: String(form.get("email") || ""),
           password: String(form.get("password") || ""),
-          stage: String(form.get("stage") || "Pregnancy"),
           stage_note: String(form.get("stage_note") || ""),
-          plan: planChoice === "plus" ? "plus" : "free"
+          plan: planChoice === "plus" ? "plus" : "free",
+          parent_role: parentRole,
+          child_status: childStatus,
+          due_on: childStatus === "expecting" ? dueOn : "",
+          child_born_on: childStatus === "born" ? bornOn : ""
         })
         : await api.login({
           email: String(form.get("email") || ""),
           password: String(form.get("password") || "")
         });
-      onSignedIn(result.user);
+      onSignedIn(result.user, isRegistering ? { fresh: true } : undefined);
     } catch (error) {
       setNotice(error.message);
     } finally {
@@ -86,7 +91,7 @@ export default function AuthPage({ onSignedIn }) {
           <Mark />
           <span className="brand-copy">
             <strong>Malezi Kijiji</strong>
-            <small>A village for mothers</small>
+            <small>A village for mothers and fathers</small>
           </span>
         </a>
         {mode === "landing" && (
@@ -108,11 +113,11 @@ export default function AuthPage({ onSignedIn }) {
         <>
           <section className="hero" id="top">
             <div className="hero-copy">
-              <p className="kicker">For the mother who is in it today</p>
+              <p className="kicker">For the parent who is in it today</p>
               <h1>It takes a village. <em>This one is yours.</em></h1>
               <p className="lede">
+                Mothers and fathers can join before the baby is born and open Resources to prepare.
                 Ask the question you have been saving. Pass on the wrap that still has wear in it.
-                Sit with a mama who is a few weeks ahead of you.
               </p>
               <div className="hero-actions">
                 <button className="button button-dark" type="button" onClick={() => switchMode("register")}>
@@ -220,8 +225,8 @@ export default function AuthPage({ onSignedIn }) {
             <h1>{isRegistering ? "Tell the village your name." : "Come back in."}</h1>
             <p className="auth-hint">
               {isRegistering
-                ? "Join is for a new mother. Choose Village or Mama Plus here, before you come in."
-                : "Sign in is for a mother who already joined. Her plan stays as she chose it."}
+                ? "Join is for a mother or a father. You can join before the baby is born."
+                : "Sign in is for a parent who already joined. The plan stays as they chose it."}
             </p>
             <div className="auth-switch" role="group" aria-label="Sign in or join">
               <button type="button" className={!isRegistering ? "is-on" : ""} onClick={() => switchMode("login")}>Sign in</button>
@@ -235,21 +240,46 @@ export default function AuthPage({ onSignedIn }) {
             {isRegistering && (
               <>
                 <label>
-                  The name other mamas will see
+                  The name other parents will see
                   <input name="name" autoComplete="name" maxLength={50} placeholder="Amina" required />
                 </label>
-                <div className="form-row">
-                  <label>
-                    Where you are
-                    <select name="stage" defaultValue="Pregnancy">
-                      {stages.map((stage) => <option key={stage}>{stage}</option>)}
-                    </select>
+                <fieldset className="plan-choice">
+                  <legend>You are</legend>
+                  <label className={parentRole === "mom" ? "is-on" : ""}>
+                    <input type="radio" name="parent_role" checked={parentRole === "mom"} onChange={() => setParentRole("mom")} />
+                    <span><strong>A mother</strong><small>Joining for yourself and the baby.</small></span>
                   </label>
-                  <label>
-                    A short note <span className="optional">optional</span>
-                    <input name="stage_note" maxLength={80} placeholder="Due in June" />
+                  <label className={parentRole === "dad" ? "is-on" : ""}>
+                    <input type="radio" name="parent_role" checked={parentRole === "dad"} onChange={() => setParentRole("dad")} />
+                    <span><strong>A father</strong><small>Joining for yourself and the baby.</small></span>
                   </label>
-                </div>
+                </fieldset>
+                <fieldset className="plan-choice">
+                  <legend>The baby</legend>
+                  <label className={childStatus === "expecting" ? "is-on" : ""}>
+                    <input type="radio" name="child_status" checked={childStatus === "expecting"} onChange={() => setChildStatus("expecting")} />
+                    <span><strong>Still on the way</strong><small>Open Resources and prepare.</small></span>
+                  </label>
+                  <label className={childStatus === "born" ? "is-on" : ""}>
+                    <input type="radio" name="child_status" checked={childStatus === "born"} onChange={() => setChildStatus("born")} />
+                    <span><strong>Already born</strong><small>Add the birth date for the schedules.</small></span>
+                  </label>
+                </fieldset>
+                {childStatus === "born" ? (
+                  <label>
+                    Child's birth date
+                    <input name="child_born_on" type="date" value={bornOn} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setBornOn(event.target.value)} required />
+                  </label>
+                ) : (
+                  <label>
+                    Due date <span className="optional">optional</span>
+                    <input name="due_on" type="date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} />
+                  </label>
+                )}
+                <label>
+                  A short note <span className="optional">optional</span>
+                  <input name="stage_note" maxLength={80} placeholder="First baby" />
+                </label>
                 <fieldset className="plan-choice">
                   <legend>How you want to be here</legend>
                   <label className={planChoice === "free" ? "is-on" : ""}>

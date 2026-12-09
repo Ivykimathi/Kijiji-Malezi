@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import database
 from .modules.accounts.router import router as accounts_router
 from .modules.circles.router import router as circles_router
+from .modules.guidance.router import router as guidance_router
 from .modules.mamawell.router import router as mamawell_router
 from .modules.resource_exchange.router import router as resource_exchange_router
 
@@ -18,7 +19,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Malezi Kijiji API",
-    description="Village API for circles, Mama Share, MamaWell, and Mama Plus.",
+    description="Village API for circles, Mama Share, resources, MamaWell, and Mama Plus.",
     version="1.2.0",
     lifespan=lifespan
 )
@@ -32,6 +33,7 @@ app.add_middleware(
 app.include_router(accounts_router, prefix="/api/v1")
 app.include_router(circles_router, prefix="/api/v1")
 app.include_router(resource_exchange_router, prefix="/api/v1")
+app.include_router(guidance_router, prefix="/api/v1")
 app.include_router(mamawell_router, prefix="/api/v1")
 
 

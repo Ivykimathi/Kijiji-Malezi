@@ -24,7 +24,9 @@ def create_resource(payload: CreateResourceInput):
         payload.category,
         payload.condition,
         payload.description,
-        payload.location
+        payload.location,
+        payload.offer_type,
+        payload.price_kes
     )
 
 
@@ -52,5 +54,5 @@ def get_requests(display_name: str = Query(min_length=1, max_length=50)):
 @router.patch("/requests/{request_id}/status")
 def update_request_status(request_id: int, payload: UpdateRequestStatusInput):
     return service.update_request_status(
-        request_id, payload.actor_name, payload.status, payload.handover_note
+        request_id, payload.actor_name, payload.status, payload.handover_note, payload.delivery
     )

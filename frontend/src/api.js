@@ -126,10 +126,12 @@ export const api = {
     body: JSON.stringify(requestDetails)
   }),
   getRequests: (displayName) => request(`/requests?display_name=${encodeURIComponent(displayName)}`),
-  updateRequestStatus: (requestId, actorName, status, handoverNote = "") => request(`/requests/${requestId}/status`, {
+  updateRequestStatus: (requestId, actorName, status, handoverNote = "", delivery = "meet") => request(`/requests/${requestId}/status`, {
     method: "PATCH",
-    body: JSON.stringify({ actor_name: actorName, status, handover_note: handoverNote })
+    body: JSON.stringify({ actor_name: actorName, status, handover_note: handoverNote, delivery })
   }),
+  guidanceLibrary: () => request("/guidance/library"),
+  childGuidance: () => request("/guidance/child"),
   getCheckins: () => request("/mamawell/checkins"),
   addCheckin: (entry) => request("/mamawell/checkins", { method: "POST", body: JSON.stringify(entry) }),
   getStories: () => request("/mamawell/stories"),

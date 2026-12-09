@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 ResourceCategory = Literal[
     "Baby clothes",
@@ -20,6 +20,8 @@ class CreateResourceInput(BaseModel):
     condition: ResourceCondition
     description: str = Field(min_length=5, max_length=500)
     location: str = Field(min_length=2, max_length=80)
+    offer_type: Literal["donate", "sell"] = "donate"
+    price_kes: int = Field(default=0, ge=0, le=5000)
 
     @field_validator("owner_name", "title", "description", "location")
     @classmethod
@@ -28,6 +30,14 @@ class CreateResourceInput(BaseModel):
         if not value:
             raise ValueError("This field cannot be blank.")
         return value
+
+    @model_validator(mode="after")
+    def price_matches_offer(self):
+        if self.offer_type == "donate":
+            self.price_kes = 0
+        elif self.price_kes < 1:
+            raise ValueError("Name a throwaway price, from KES 1 to 5,000.")
+        return self
 
 
 class CreateRequestInput(BaseModel):
@@ -52,6 +62,7 @@ class UpdateRequestStatusInput(BaseModel):
     actor_name: str = Field(min_length=1, max_length=50)
     status: Literal["accepted", "rejected", "cancelled", "collecting", "completed"]
     handover_note: str = Field(default="", max_length=200)
+    delivery: Literal["meet", "bolt_send"] = "meet"
 
     @field_validator("actor_name")
     @classmethod

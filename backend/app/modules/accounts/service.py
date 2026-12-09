@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
@@ -76,6 +76,10 @@ def public_user(user, include_usage: bool = True) -> dict:
         "email": user["email"],
         "stage": user["stage"],
         "stage_note": user["stage_note"],
+        "parent_role": user["parent_role"],
+        "child_status": user["child_status"],
+        "due_on": user["due_on"],
+        "child_born_on": user["child_born_on"],
         "plan": plan,
         "plan_until": user["plan_until"],
         "is_moderator": bool(user["is_moderator"])
@@ -117,16 +121,48 @@ def _apply_pending_gifts(db, user_id: int, email: str):
         )
 
 
-def register(name: str, email: str, password: str, stage: str, stage_note: str, plan: str = "free") -> dict:
+def register(
+    name: str,
+    email: str,
+    password: str,
+    stage: str,
+    stage_note: str,
+    plan: str = "free",
+    parent_role: str = "mom",
+    child_status: str | None = None,
+    due_on: str = "",
+    child_born_on: str = ""
+) -> dict:
     chosen = plan if plan in ("free", "plus") else "free"
+    if parent_role not in {"mom", "dad"}:
+        raise HTTPException(status_code=400, detail="Join as a mother or a father.")
+    child_status = child_status or _child_status_for(stage)
+    due_on = _clean_day(due_on, "due date", future=True)
+    child_born_on = _clean_day(child_born_on, "birth date", future=False)
+    if child_status == "expecting":
+        child_born_on = ""
+    elif child_status == "born" and child_born_on == "" and due_on:
+        due_on = ""
+    stage = _stage_from_child(child_status, child_born_on, stage)
     with database.connection() as db:
         if db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
             raise HTTPException(status_code=409, detail="An account with this email is already in the village.")
         db.execute(
             """INSERT INTO users
-            (name, email, password_hash, stage, stage_note, plan, created_at)
-            VALUES (?, ?, ?, ?, ?, 'free', ?)""",
-            (name, email, hash_password(password), stage, stage_note, database.now_iso())
+            (name, email, password_hash, stage, stage_note, plan, parent_role, child_status, due_on, child_born_on, created_at)
+            VALUES (?, ?, ?, ?, ?, 'free', ?, ?, ?, ?, ?)""",
+            (
+                name,
+                email,
+                hash_password(password),
+                stage,
+                stage_note,
+                parent_role,
+                child_status,
+                due_on,
+                child_born_on,
+                database.now_iso()
+            )
         )
         user_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
         _apply_pending_gifts(db, user_id, email)
@@ -163,10 +199,36 @@ def _start_session(db, user_id: int) -> str:
     return token
 
 
-def update_profile(user, name: str | None, stage: str | None, stage_note: str | None) -> dict:
+def update_profile(
+    user,
+    name: str | None,
+    stage: str | None,
+    stage_note: str | None,
+    parent_role: str | None = None,
+    child_status: str | None = None,
+    due_on: str | None = None,
+    child_born_on: str | None = None
+) -> dict:
     next_name = name or user["name"]
-    next_stage = stage or user["stage"]
     next_note = user["stage_note"] if stage_note is None else stage_note
+    if user["is_moderator"]:
+        next_role = user["parent_role"] or "staff"
+        next_status = user["child_status"]
+        next_due = user["due_on"]
+        next_born = user["child_born_on"]
+        next_stage = stage or user["stage"]
+    else:
+        next_role = parent_role or user["parent_role"] or "mom"
+        if next_role not in {"mom", "dad"}:
+            raise HTTPException(status_code=400, detail="Choose mother or father.")
+        next_status = child_status or user["child_status"] or _child_status_for(stage or user["stage"])
+        next_due = user["due_on"] if due_on is None else _clean_day(due_on, "due date", future=True)
+        next_born = user["child_born_on"] if child_born_on is None else _clean_day(child_born_on, "birth date", future=False)
+        if next_status == "expecting":
+            next_born = ""
+        elif next_status == "born" and not next_born:
+            raise HTTPException(status_code=400, detail="Add the child's birth date.")
+        next_stage = _stage_from_child(next_status, next_born, stage or user["stage"])
     with database.connection() as db:
         if next_name.casefold() != user["name"].casefold():
             taken = db.execute(
@@ -181,8 +243,10 @@ def update_profile(user, name: str | None, stage: str | None, stage_note: str | 
                 )
             _rename_member(db, user["name"], next_name)
         db.execute(
-            "UPDATE users SET name = ?, stage = ?, stage_note = ? WHERE id = ?",
-            (next_name, next_stage, next_note, user["id"])
+            """UPDATE users
+            SET name = ?, stage = ?, stage_note = ?, parent_role = ?, child_status = ?, due_on = ?, child_born_on = ?
+            WHERE id = ?""",
+            (next_name, next_stage, next_note, next_role, next_status, next_due, next_born, user["id"])
         )
         updated = dict(db.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone())
     return public_user(updated)
@@ -765,6 +829,45 @@ def home_for(user) -> dict:
         "spotlight": share,
         "usage": usage_for(user)
     }
+
+
+def _child_status_for(stage: str) -> str:
+    if stage in {"Newborn", "First year", "Toddler"}:
+        return "born"
+    return "expecting"
+
+
+def _stage_from_child(child_status: str, child_born_on: str, stage: str) -> str:
+    if child_status == "expecting":
+        return "Pregnancy"
+    if child_status == "born" and child_born_on:
+        born = date.fromisoformat(child_born_on)
+        days = (date.today() - born).days
+        if days < 90:
+            return "Newborn"
+        if days < 365:
+            return "First year"
+        return "Toddler"
+    return stage or "Newborn"
+
+
+def _clean_day(value: str, label: str, future: bool) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Enter a real {label}.") from None
+    today = date.today()
+    if future:
+        if day < today - timedelta(days=21) or day > today + timedelta(days=280):
+            raise HTTPException(status_code=400, detail="Choose a due date in this pregnancy.")
+    elif day > today:
+        raise HTTPException(status_code=400, detail="The birth date cannot be in the future.")
+    elif day < today - timedelta(days=365 * 6):
+        raise HTTPException(status_code=400, detail="This village keeps schedules for children up to about six years.")
+    return day.isoformat()
 
 
 def _stage_family(stage: str) -> str:

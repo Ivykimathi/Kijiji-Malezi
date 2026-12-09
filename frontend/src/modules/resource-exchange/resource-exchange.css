@@ -16,6 +16,27 @@
 .resource-card-title-row h3 { flex: 1 0 100%; }
 .form-panel-heading h2 { margin: 0; font-size: 30px; }
 .listing-form, .request-form { display: grid; gap: 12px; }
+.listing-form .plan-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.listing-form .plan-choice legend { font-weight: 700; }
+.listing-form .plan-choice label {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+.listing-form .plan-choice label.is-on { border-color: var(--clay); background: #f7f2ff; }
+.listing-form .plan-choice input {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+}
+.listing-form .plan-choice strong, .listing-form .plan-choice small { display: block; }
+.listing-form .plan-choice small { color: var(--soft); font-weight: 600; }
 .listing-form label, .form-field-row label { display: grid; gap: 6px; font-weight: 700; }
 .form-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-panel-foot span, .catalog-count, .resource-meta, .requests-empty, .my-request span { color: var(--soft); font-size: 14px; }
